@@ -19,7 +19,7 @@
 html,body{height:100%}
 body{background:var(--bg);color:var(--tx);font:16px/1.45 ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",sans-serif;padding-top:env(safe-area-inset-top)}
 header.top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);text-align:center;padding:14px 16px;font-size:18px;font-weight:700;letter-spacing:.2px}
-main{max-width:640px;margin:0 auto;padding:20px 16px calc(90px + env(safe-area-inset-bottom))}
+main{max-width:640px;margin:0 auto;padding:20px 16px calc(170px + env(safe-area-inset-bottom))}
 h1{font-size:15px;font-weight:600;color:var(--mu);margin-bottom:14px}
 h2{font-size:17px;font-weight:600;margin:24px 0 10px}
 .card{background:var(--s1);border:1px solid var(--line);border-radius:18px;padding:16px}
@@ -108,9 +108,9 @@ const accName=id=>(accts.find(a=>a.id===id)||{}).name||'';
 function planOut(p,id){if(!p||!id)return 0;
 if(isLent(p))return(p.acct===id?(+p.amount||0):0)-R(p).filter(r=>r.acct===id).reduce((t,r)=>t+(+r.amount||0),0);
 let o=0;if(p.acct===id)o+=(+p.amount||0);if(p.sipAcct===id)o+=sipAmt(p);E(p).forEach(e=>{if(e.acct===id)o+=(+e.amount||0)});return o}
-function bal(id,ex){const a=accts.find(x=>x.id===id);if(!a)return 0;return sum(a.dep||[],'amount')-plans.reduce((t,p)=>p.id===ex?t:t+planOut(p,id),0)}
+function bal(id){const a=accts.find(x=>x.id===id);return a?sum(a.dep||[],'amount'):0}
 function fundsOk(){return true}
-const acctSel=(sel,label)=>`<label for="acct">${label||'Account (money comes from here)'}</label><select id="acct"><option value="">Select account</option>${accts.map(a=>`<option value="${a.id}"${a.id===sel?' selected':''}>${esc(a.name)} · ${inr(bal(a.id))}</option>`).join('')}</select>`;
+const acctSel=(sel,label)=>`<label for="acct">${label||'Bank / account'}</label><select id="acct"><option value="">Select account</option>${accts.map(a=>`<option value="${a.id}"${a.id===sel?' selected':''}>${esc(a.name)}</option>`).join('')}</select>`;
 function needAcct(){if(accts.length)return false;
 $('#f').innerHTML=`<h2 style="margin-top:0">Add an account first</h2><p class="mu">Every entry takes its money from an account, like your bank, post office or Angel One demat. Add one and put some money in it.</p><div class="row sp" style="margin-top:20px"><button type="button" class="btn g" onclick="$('#dlg').close()">Cancel</button><button type="button" class="btn" onclick="addAcct()">Add account</button></div>`;
 if(!$('#dlg').open)$('#dlg').showModal();return true}
@@ -127,18 +127,25 @@ return`<h1>Overview</h1><div class="card">${donut}<div class="legend"><div class
 function planList(){
 const head=`<div class="row sp" style="margin-bottom:14px"><h1 style="margin:0">Plans</h1><div class="row" style="gap:8px"><button class="btn g" onclick="exportXlsx()">Excel</button><button class="btn g" onclick="settings()">Sync</button></div></div>`;
 if(!plans.length)return head+`<div class="card empty">No plans yet.<br>Add an FD, PPF, mutual fund, stock, or a loan you gave someone.</div>`;
-const items=[...plans].sort((a,b)=>(b.start||'').localeCompare(a.start||'')).map(p=>{
-const lend=isLent(p),amt=amountOf(p),q=sum(E(p),'qty');
-const sub=[p.acct?accName(p.acct):'',p.rate?p.rate+'%':'',p.start?fmt(p.start):'',p.end?'to '+fmt(p.end):''].filter(Boolean).join(' ');
-let extra='';
-if(lend){const r=sum(R(p),'amount');if(r)extra=`Lent ${inr(p.amount)} · repaid ${inr(r)}${amt?'':' · settled'}`}
-else if(q)extra=`${q} shares · avg ${inr2(sum(E(p),'amount')/q)}`;
-else if(E(p).length>1)extra=E(p).length+' contributions';
-if(!lend&&+p.ret>0)extra+=(extra?' · ':'')+'Return '+inr(p.ret)+(amt>0?' (gain '+inr(p.ret-amt)+')':'');
+const itemHtml=p=>{
+const lend=isLent(p),amt=amountOf(p);
+const dates=p.start&&p.end?fmt(p.start)+' → '+fmt(p.end):p.start?'Started '+fmt(p.start):p.end?'Ends '+fmt(p.end):'';
 const acts=(!lend&&isHold(p.type)?`<button class="hl" onclick="more('${p.id}')">Add more</button>`:'')+(lend?`<button class="hl" onclick="repay('${p.id}')">Repayment</button>`:'')+((E(p).length||R(p).length)?`<button onclick="hist('${p.id}')">History</button>`:'')+`<button onclick="edit('${p.id}')">Edit</button><button onclick="del('${p.id}')">Remove</button>`;
-return`<div class="item"><div><div><span class="tag" style="${lend?'color:var(--lend)':'color:var(--inv)'}">${esc(lend?'Lent':p.type)}</span>${esc(p.name)}</div><div class="mu">${esc(sub)}${p.sip?' '+inr(p.sip)+'/month SIP':''}</div>${extra?`<div class="mu">${esc(extra)}</div>`:''}<div class="acts">${acts}</div></div><b>${inr(amt)}</b></div>`}).join('');
-return head+`<div class="card" style="padding:4px 16px">${items}</div>`;
+return`<div class="item"><div><div>${esc(p.name)}</div>${dates?`<div class="mu">${esc(dates)}</div>`:''}<div class="acts">${acts}</div></div><b style="white-space:nowrap">${inr(amt)}</b></div>`};
+const groups={};plans.forEach(p=>{const k=isLent(p)?'Lent':(p.type||'Other');(groups[k]=groups[k]||[]).push(p)});
+const closed=store.get('mt_closed',[]),mode=store.get('mt_sort','end_asc');
+const folders=Object.entries(groups).map(([k,L])=>[k,L,L.reduce((t,p)=>t+amountOf(p),0)]).sort((a,b)=>b[2]-a[2]).map(([k,L,t])=>{
+const isOpen=!closed.includes(k),col=k==='Lent'?'var(--lend)':'var(--inv)';
+const body=isOpen?L.sort(sortFn(mode)).map(itemHtml).join(''):'';
+return`<div class="card" style="padding:0 16px;margin-bottom:12px"><div class="row sp" style="padding:16px 0;cursor:pointer" onclick="togGrp(decodeURIComponent('${encodeURIComponent(k).replace(/'/g,'%27')}'))"><div><span class="mu" style="display:inline-block;width:18px">${isOpen?'▾':'▸'}</span><b style="color:${col}">${esc(k)}</b><span class="mu"> · ${L.length}</span></div><b style="white-space:nowrap">${inr(t)}</b></div>${isOpen?`<div style="border-top:1px solid var(--line)">${body}</div>`:''}</div>`}).join('');
+const opts=[['end_asc','End date · soonest first'],['end_desc','End date · latest first'],['start_desc','Start date · newest first'],['start_asc','Start date · oldest first'],['amt_desc','Amount · high to low'],['amt_asc','Amount · low to high'],['name','Name · A to Z']];
+const sortBar=`<div class="row sp" style="margin-bottom:12px"><span class="mu">Sort by</span><select style="width:auto;min-width:210px" onchange="setSort(this.value)">${opts.map(o=>`<option value="${o[0]}"${o[0]===mode?' selected':''}>${o[1]}</option>`).join('')}</select></div>`;
+return head+sortBar+folders;
 }
+function sortFn(m){const by=(f,asc)=>(a,b)=>{const x=f(a),y=f(b);if(!x&&!y)return 0;if(!x)return 1;if(!y)return -1;return asc?(x>y?1:x<y?-1:0):(x<y?1:x>y?-1:0)};
+return({end_asc:by(p=>p.end,1),end_desc:by(p=>p.end,0),start_desc:by(p=>p.start,0),start_asc:by(p=>p.start,1),amt_desc:by(p=>amountOf(p),0),amt_asc:by(p=>amountOf(p),1),name:(a,b)=>(a.name||'').localeCompare(b.name||'')})[m]||by(p=>p.end,1)}
+function setSort(v){store.set('mt_sort',v);render()}
+function togGrp(k){let c=store.get('mt_closed',[]);c=c.includes(k)?c.filter(x=>x!==k):[...c,k];store.set('mt_closed',c);render()}
 const fmt=d=>new Date(d).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'});
 function render(){$('#app').innerHTML={ov:overview,pl:planList,ac:acctList}[tab]();$('#fab').classList.toggle('on',tab==='pl'||tab==='ac');document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===tab))}
 function fabAdd(){tab==='ac'?addAcct():edit()}
@@ -247,7 +254,7 @@ $('#dlg').showModal();
 /* Partial or full repayment of money lent */
 function repay(id){
 if(needAcct())return;const p=plans.find(x=>x.id===id);if(!p)return;const left=amountOf(p);
-$('#f').innerHTML=`<h2 style="margin-top:0">Repayment from ${esc(p.name)}</h2><p class="mu">Still to get back: <b style="color:var(--tx)">${inr(left)}</b></p><label for="amount">Amount received (₹)</label><input id="amount" type="number" inputmode="decimal">${acctSel(p.acct||'','Received into account')}<label for="date">Date</label><input id="date" type="date" value="${today()}">`+btns('Save');
+$('#f').innerHTML=`<h2 style="margin-top:0">Repayment from ${esc(p.name)}</h2><p class="mu">Still to get back: <b style="color:var(--tx)">${inr(left)}</b></p><label for="amount">Amount received (₹)</label><input id="amount" type="number" inputmode="decimal">${acctSel(p.acct||'','Bank / account')}<label for="date">Date</label><input id="date" type="date" value="${today()}">`+btns('Save');
 $('#sv').onclick=()=>{
 const a=g('#amount'),acct=$('#acct').value;mark('#acct',!!acct);if(!(a>0)||a>left+0.001){mark('#amount',false);return}
 if(!acct)return;
@@ -281,7 +288,7 @@ const tot=accts.reduce((t,a)=>t+bal(a.id),0);
 const latest=a=>(a.dep||[]).reduce((m,x)=>(!m||(x.date||'')>=(m.date||''))?x:m,null);
 const all=accts.map(latest).filter(Boolean).reduce((m,x)=>(!m||(x.date||'')>m)?(x.date||''):m,'');
 const items=accts.map(a=>{const b=bal(a.id),l=latest(a);return`<div class="item"><div><div>${esc(a.name)}</div><div class="upd">${l?'Last added '+inr(l.amount)+' · '+fmt(l.date):'No money added yet'}</div><div class="acts"><button class="hl" onclick="addMoney('${a.id}')">Add money</button><button onclick="ahist('${a.id}')">History</button><button onclick="renameAcct('${a.id}')">Rename</button><button onclick="delAcct('${a.id}')">Remove</button></div></div><b${b<0?' style="color:var(--bad)"':''}>${inr(b)}</b></div>`}).join('');
-return head+`<div class="card" style="margin-bottom:14px"><div class="mu">Total in accounts</div><b style="font-size:24px">${inr(tot)}</b>${all?`<div class="upd">Last updated ${fmt(all)}</div>`:''}</div><div class="card" style="padding:4px 16px">${items}</div>`;
+return head+`<div class="card" style="margin-bottom:14px"><div class="mu">Total amount</div><b style="font-size:24px">${inr(tot)}</b>${all?`<div class="upd">Last updated ${fmt(all)}</div>`:''}</div><div class="card" style="padding:4px 16px">${items}</div>`;
 }
 const doneA=(a)=>{a.u=Date.now();saveA();$('#dlg').close();render();push(a)};
 function addAcct(){
@@ -302,7 +309,7 @@ function ahist(id){
 const a=accts.find(x=>x.id===id);if(!a)return;
 const rows=[...(a.dep||[])].sort((x,y)=>(y.date||'').localeCompare(x.date||'')).map(x=>`<div class="item"><div><div>${inr(x.amount)}</div><div class="mu">${fmt(x.date)}</div></div><button class="btn d" onclick="delDep('${a.id}','${x.id}')">Remove</button></div>`).join('')||'<p class="mu">Nothing yet.</p>';
 const added=sum(a.dep||[],'amount');
-$('#f').innerHTML=`<h2 style="margin-top:0">${esc(a.name)}: money added</h2><p class="mu">Added ${inr(added)} · used by plans ${inr(added-bal(id))} · balance ${inr(bal(id))}</p><div style="margin-top:8px">${rows}</div><div class="row" style="margin-top:16px"><button type="button" class="btn g" onclick="$('#dlg').close()">Close</button></div>`;
+$('#f').innerHTML=`<h2 style="margin-top:0">${esc(a.name)}: money added</h2><p class="mu">Total ${inr(added)}</p><div style="margin-top:8px">${rows}</div><div class="row" style="margin-top:16px"><button type="button" class="btn g" onclick="$('#dlg').close()">Close</button></div>`;
 if(!$('#dlg').open)$('#dlg').showModal();
 }
 function delDep(aid,did){const a=accts.find(x=>x.id===aid);if(!a||!confirm('Remove this entry?'))return;a.dep=(a.dep||[]).filter(x=>x.id!==did);a.u=Date.now();saveA();render();push(a);ahist(aid)}
