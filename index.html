@@ -88,8 +88,8 @@ let notes=store.get('mt_notes',[]);
 const saveN=()=>store.set('mt_notes',notes);
 let tab=store.get('mt_tab','ov');if(!['ov','pl','ac','nt'].includes(tab))tab='ov';
 const BASE=['FD','PPF','Mutual Fund','Stocks'];let myTypes=store.get('mt_types',[]);const allTypes=()=>[...BASE,...myTypes.filter(t=>!BASE.includes(t))];
-const inr=n=>'₹'+Math.round(n).toLocaleString('en-IN');
-const inr2=n=>'₹'+(+n).toLocaleString('en-IN',{maximumFractionDigits:2});
+const inr=n=>'₹ '+Math.round(n).toLocaleString('en-IN');
+const inr2=n=>'₹ '+(+n).toLocaleString('en-IN',{maximumFractionDigits:2});
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const save=()=>store.set('mt_plans',plans);
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
@@ -98,7 +98,14 @@ const E=p=>p.entries||[], R=p=>p.repay||[];
 const sum=(a,k)=>a.reduce((s,x)=>s+(+x[k]||0),0);
 const isHold=t=>t==='Mutual Fund'||t==='Stocks';
 const isLent=p=>p.kind==='lend';
-const g=s=>+($(s)?.value||0);
+const g=s=>+(String($(s)?.value||0).replace(/,/g,''));
+const grp=a=>a.length<=3?a:a.slice(0,-3).replace(/\B(?=(\d{2})+(?!\d))/g,',')+','+a.slice(-3);
+function fmtMoney(v){v=String(v).replace(/[^\d.]/g,'');const i=v.indexOf('.');let a=i<0?v:v.slice(0,i),b=i<0?'':'.'+v.slice(i+1).replace(/\./g,'').slice(0,2);a=a.replace(/^0+(?=\d)/,'');return grp(a)+b}
+const fm=n=>(n===''||n==null||isNaN(n))?'':fmtMoney(n);
+addEventListener('input',e=>{const t=e.target;if(!t||!t.hasAttribute||!t.hasAttribute('data-money'))return;
+const pos=t.selectionStart||0,digits=t.value.slice(0,pos).replace(/,/g,'').length;
+t.value=fmtMoney(t.value);let n=0,k=0;while(k<t.value.length&&n<digits){if(t.value[k]!==',')n++;k++}
+try{t.setSelectionRange(k,k)}catch(_){}});
 function months(a,b){const d1=new Date(a),d2=new Date(b);return Math.max(0,(d2.getFullYear()-d1.getFullYear())*12+d2.getMonth()-d1.getMonth()+1)}
 function sipAmt(p){const t=today();let o=0;if(p.sip&&p.start){const end=p.end&&p.end<t?p.end:t;o+=p.sip*months(p.start,end)}
 (p.sips||[]).forEach(x=>{if(!x.start||x.start>t)return;const end=x.end&&x.end<t?x.end:t;o+=(+x.amount||0)*months(x.start,end)});return o}
@@ -169,7 +176,6 @@ const mark=(s,ok)=>{$(s).style.borderColor=ok?'':'var(--bad)'};
 
 /* Add / edit a plan */
 function edit(id){
-if(needAcct())return;
 const p=plans.find(x=>x.id===id)||{id:uid(),kind:'invest',type:'FD',name:'',amount:'',rate:'',start:today(),end:'',sip:0};
 const isNew=!plans.some(x=>x.id===p.id);
 const known=allTypes().includes(p.type);
@@ -178,12 +184,12 @@ $('#f').innerHTML=`<h2 style="margin-top:0">${isNew?'Add a plan':'Edit plan'}</h
 <div id="typeWrap"><label for="type">Type</label><select id="type">${allTypes().map(t=>`<option ${p.type===t?'selected':''}>${esc(t)}</option>`).join('')}<option value="__o" ${!known&&!isLent(p)?'selected':''}>+ Add my own type</option></select><input id="other" placeholder="Name your plan type, e.g. Gold, Chit fund" value="${known?'':esc(p.type)}" style="margin-top:8px;display:none"></div>
 <div id="nameWrap"><label for="name" id="nameL">Name</label><select id="nsel"></select><input id="name" value="${esc(p.name)}" placeholder="HDFC FD, Nifty 50 fund, Ravi" style="margin-top:8px"></div>
 <div class="chk" id="sipWrap"><input type="checkbox" id="sip" ${p.sip?'checked':''}><label for="sip" style="margin:0;color:var(--tx);font-size:15px">Pay by monthly SIP (counts every month automatically)</label></div>
-<div class="two" id="qpWrap"><div><label for="qty">Quantity</label><input id="qty" type="number" inputmode="decimal" step="any"></div><div><label for="price">Price per share (₹)</label><input id="price" type="number" inputmode="decimal" step="any"></div></div>
-<div id="retWrap"><label for="ret">Return amount (₹, optional)</label><input id="ret" type="number" inputmode="decimal" value="${p.ret||''}"></div>
- <div id="amtWrap"><label for="amount" id="amtL">Amount (₹)</label><input id="amount" type="number" inputmode="decimal" value="${p.sip||p.amount||''}"></div>
-${acctSel(p.acct||'')}
+<div class="two" id="qpWrap"><div><label for="qty">Quantity</label><input id="qty" type="number" inputmode="decimal" step="any"></div><div><label for="price">Price per share (₹)</label><input id="price" type="text" inputmode="decimal" data-money step="any"></div></div>
+ <div id="amtWrap"><label for="amount" id="amtL">Amount (₹)</label><input id="amount" type="text" inputmode="decimal" data-money value="${fm(p.sip||p.amount)}"></div>
+<div id="acctWrap">${acctSel(p.acct||'')}</div>
  <label for="rate">Interest or expected return % a year (optional)</label><input id="rate" type="number" step="0.01" value="${p.rate||''}">
 <div class="two"><div><label for="start" id="startL">Start date</label><input id="start" type="date" value="${p.start||''}"></div><div id="endWrap"><label for="end">End date</label><input id="end" type="date" value="${p.end||''}"></div></div>
+<div id="retWrap"><label for="ret">Return amount (₹, optional)</label><input id="ret" type="text" inputmode="decimal" data-money value="${fm(p.ret)}"></div>
 <div class="row sp" style="margin-top:20px"><button type="button" class="btn g" onclick="$('#dlg').close()">Cancel</button><button type="button" class="btn" id="saveP">Save plan</button></div>`;
 let kind=p.kind,amtVis=true;
 const typ=()=>$('#type').value;
@@ -208,6 +214,7 @@ $('#qpWrap').style.display=st&&isNew?'grid':'none';
 amtVis=st?(!isNew&&+p.amount>0):mf?(isNew||sip||+p.amount>0):true;
 $('#amtWrap').style.display=amtVis?'block':'none';
 $('#retWrap').style.display=lend?'none':'block';
+$('#acctWrap').style.display=lend?'none':'block';
 $('#amtL').textContent=sip?'Monthly SIP amount (₹)':lend?'Amount lent (₹)':hold&&!isNew?'Opening amount (₹)':'Amount invested (₹)';
 $('#startL').textContent=hold&&isNew?'Date':lend&&isNew?'Date lent':'Start date';
 $('#endWrap').style.display=st?'none':'block'};
@@ -218,9 +225,10 @@ const{lend,t,hold,mf,st}=flags();
 const useSel=$('#nsel').style.display!=='none';
 const name=(useSel&&$('#nsel').value!=='__n'?$('#nsel').value:$('#name').value).trim();
 const amt=g('#amount'),qty=g('#qty'),price=g('#price'),stNew=st&&isNew;
-const okN=!!name,okA=!amtVis||amt>0,okQ=!stNew||(qty>0&&price>0),acct=$('#acct').value;mark('#acct',!!acct);
+const okN=!!name,okA=!amtVis||amt>0,okQ=!stNew||(qty>0&&price>0),acct=lend?'':$('#acct').value;mark('#acct',lend||!!acct);
 mark('#name',okN);mark('#nsel',okN);mark('#amount',okA);mark('#qty',!stNew||qty>0);mark('#price',!stNew||price>0);
-if(!(okN&&okA&&okQ&&acct))return;
+if(!lend&&!accts.length){alert('Add a bank account in the Accounts tab first.');return}
+if(!(okN&&okA&&okQ&&(lend||acct)))return;
 const type=lend?'Lending':t==='__o'?($('#other').value.trim()||'Other'):t;
 if(!lend&&!allTypes().includes(type)){myTypes.push(type);store.set('mt_types',myTypes)}
 const sip=mf&&$('#sip').checked,start=$('#start').value,rate=$('#rate').value,end=st?'':$('#end').value;
@@ -245,17 +253,17 @@ function del(id){const p=plans.find(x=>x.id===id);if(!p||!confirm('Remove "'+p.n
 
 /* Add another purchase or SIP instalment to an existing fund or stock */
 function more(id){
-if(needAcct())return;const p=plans.find(x=>x.id===id);if(!p)return;const st=p.type==='Stocks',mf=p.type==='Mutual Fund',lend=isLent(p);let sipMode=false;
+const p=plans.find(x=>x.id===id);if(!p)return;const st=p.type==='Stocks',mf=p.type==='Mutual Fund',lend=isLent(p);if(!lend&&needAcct())return;let sipMode=false;
 $('#f').innerHTML=`<h2 style="margin-top:0">${lend?'Lend more to':'Add to'} ${esc(p.name)}</h2>`
 +(mf?`<div class="seg" id="mm" style="margin-bottom:4px"><button type="button" data-m="one" class="on">One-time</button><button type="button" data-m="sip">Monthly SIP</button></div>`:'')
-+(st?`<div class="two"><div><label for="qty">Quantity</label><input id="qty" type="number" inputmode="decimal" step="any"></div><div><label for="price">Price per share (₹)</label><input id="price" type="number" inputmode="decimal" step="any"></div></div>`:`<label id="amL" for="amount">Amount (₹)</label><input id="amount" type="number" inputmode="decimal">`)
-+acctSel(p.acct||p.sipAcct||'')+`<label id="dL" for="date">Date</label><input id="date" type="date" value="${today()}"><div id="endW" style="display:none"><label for="end">SIP end date (optional)</label><input id="end" type="date"></div>`+btns('Add');
++(st?`<div class="two"><div><label for="qty">Quantity</label><input id="qty" type="number" inputmode="decimal" step="any"></div><div><label for="price">Price per share (₹)</label><input id="price" type="text" inputmode="decimal" data-money step="any"></div></div>`:`<label id="amL" for="amount">Amount (₹)</label><input id="amount" type="text" inputmode="decimal" data-money>`)
++(lend?'':acctSel(p.acct||p.sipAcct||''))+`<label id="dL" for="date">Date</label><input id="date" type="date" value="${today()}"><div id="endW" style="display:none"><label for="end">SIP end date (optional)</label><input id="end" type="date"></div>`+btns('Add');
 document.querySelectorAll('#mm button').forEach(b=>b.onclick=()=>{sipMode=b.dataset.m==='sip';document.querySelectorAll('#mm button').forEach(x=>x.classList.toggle('on',x===b));$('#amL').textContent=sipMode?'Monthly SIP amount (₹)':'Amount (₹)';$('#dL').textContent=sipMode?'SIP start date':'Date';$('#endW').style.display=sipMode?'block':'none'});
 $('#sv').onclick=()=>{
 const q=g('#qty'),pr=g('#price'),a=st?q*pr:g('#amount');
-const acct=$('#acct').value;mark('#acct',!!acct);
+const acct=lend?'':$('#acct').value;mark('#acct',lend||!!acct);
 if(!(a>0)){mark(st?'#qty':'#amount',false);if(st)mark('#price',false);return}
-if(!acct)return;
+if(!lend&&!acct)return;
 const date=$('#date').value||today();
 if(sipMode)p.sips=[...(p.sips||[]),{id:uid(),amount:a,start:date,end:$('#end').value||'',acct}];
 else p.entries=[...E(p),{id:uid(),date,amount:a,qty:st?q:0,price:st?pr:0,acct}];
@@ -266,7 +274,7 @@ $('#dlg').showModal();
 /* Partial or full repayment of money lent */
 function repay(id){
 if(needAcct())return;const p=plans.find(x=>x.id===id);if(!p)return;const left=amountOf(p);
-$('#f').innerHTML=`<h2 style="margin-top:0">Repayment from ${esc(p.name)}</h2><p class="mu">Still to get back: <b style="color:var(--tx)">${inr(left)}</b></p><label for="amount">Amount received (₹)</label><input id="amount" type="number" inputmode="decimal">${acctSel(p.acct||'','Bank / account')}<label for="date">Date</label><input id="date" type="date" value="${today()}">`+btns('Save');
+$('#f').innerHTML=`<h2 style="margin-top:0">Repayment from ${esc(p.name)}</h2><p class="mu">Still to get back: <b style="color:var(--tx)">${inr(left)}</b></p><label for="amount">Amount received (₹)</label><input id="amount" type="text" inputmode="decimal" data-money>${acctSel(p.acct||'','Bank / account')}<label for="date">Date</label><input id="date" type="date" value="${today()}">`+btns('Save');
 $('#sv').onclick=()=>{
 const a=g('#amount'),acct=$('#acct').value;mark('#acct',!!acct);if(!(a>0)||a>left+0.001){mark('#amount',false);return}
 if(!acct)return;
@@ -321,7 +329,7 @@ return head+`<div class="card" style="margin-bottom:14px"><div class="mu">Total 
 }
 const doneA=(a)=>{a.u=Date.now();saveA();$('#dlg').close();render();push(a)};
 function addAcct(){
-$('#f').innerHTML=`<h2 style="margin-top:0">Add account</h2><label for="an">Account name</label><input id="an" list="anl" placeholder="Bank, Post Office, Angel One Demat"><datalist id="anl"><option value="Bank"><option value="Post Office"><option value="Angel One Demat"></datalist><label for="ab">Money in it now (₹, optional)</label><input id="ab" type="number" inputmode="decimal">`+btns('Save');
+$('#f').innerHTML=`<h2 style="margin-top:0">Add account</h2><label for="an">Account name</label><input id="an" list="anl" placeholder="Bank, Post Office, Angel One Demat"><datalist id="anl"><option value="Bank"><option value="Post Office"><option value="Angel One Demat"></datalist><label for="ab">Money in it now (₹, optional)</label><input id="ab" type="text" inputmode="decimal" data-money>`+btns('Save');
 $('#sv').onclick=()=>{const n=$('#an').value.trim();if(!n){mark('#an',false);return}
 const b=g('#ab');const a={id:'ac'+uid(),kind:'account',name:n,dep:b>0?[{id:uid(),date:today(),amount:b}]:[]};
 accts.push(a);doneA(a)};
@@ -329,7 +337,7 @@ if(!$('#dlg').open)$('#dlg').showModal();
 }
 function addMoney(id){
 const a=accts.find(x=>x.id===id);if(!a)return;
-$('#f').innerHTML=`<h2 style="margin-top:0">Add money to ${esc(a.name)}</h2><p class="mu">Balance now: <b style="color:var(--tx)">${inr(bal(id))}</b></p><label for="amount">Amount (₹)</label><input id="amount" type="number" inputmode="decimal"><label for="date">Date</label><input id="date" type="date" value="${today()}">`+btns('Add');
+$('#f').innerHTML=`<h2 style="margin-top:0">Add money to ${esc(a.name)}</h2><p class="mu">Balance now: <b style="color:var(--tx)">${inr(bal(id))}</b></p><label for="amount">Amount (₹)</label><input id="amount" type="text" inputmode="decimal" data-money><label for="date">Date</label><input id="date" type="date" value="${today()}">`+btns('Add');
 $('#sv').onclick=()=>{const v=g('#amount');if(!(v>0)){mark('#amount',false);return}
 a.dep=[...(a.dep||[]),{id:uid(),date:$('#date').value||today(),amount:v}];doneA(a)};
 $('#dlg').showModal();
