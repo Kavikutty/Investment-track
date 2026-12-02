@@ -97,10 +97,11 @@ const isHold=t=>t==='Mutual Fund'||t==='Stocks';
 const isLent=p=>p.kind==='lend';
 const g=s=>+($(s)?.value||0);
 function months(a,b){const d1=new Date(a),d2=new Date(b);return Math.max(0,(d2.getFullYear()-d1.getFullYear())*12+d2.getMonth()-d1.getMonth()+1)}
-function sipAmt(p){if(!p.sip||!p.start)return 0;const t=today();const end=p.end&&p.end<t?p.end:t;return p.sip*months(p.start,end)}
+function sipAmt(p){const t=today();let o=0;if(p.sip&&p.start){const end=p.end&&p.end<t?p.end:t;o+=p.sip*months(p.start,end)}
+(p.sips||[]).forEach(x=>{if(!x.start||x.start>t)return;const end=x.end&&x.end<t?x.end:t;o+=(+x.amount||0)*months(x.start,end)});return o}
 /* invested = SIP months + opening amount + every added purchase. lent = amount lent minus repayments */
 function amountOf(p){
-if(isLent(p))return Math.max(0,(+p.amount||0)-sum(R(p),'amount'));
+if(isLent(p))return Math.max(0,(+p.amount||0)+sum(E(p),'amount')-sum(R(p),'amount'));
 return sipAmt(p)+(+p.amount||0)+sum(E(p),'amount');
 }
 /* accounts: balance = money added minus what plans took out, plus repayments received */
@@ -130,7 +131,7 @@ if(!plans.length)return head+`<div class="card empty">No plans yet.<br>Add an FD
 const itemHtml=p=>{
 const lend=isLent(p),amt=amountOf(p);
 const dates=p.start&&p.end?fmt(p.start)+' → '+fmt(p.end):p.start?'Started '+fmt(p.start):p.end?'Ends '+fmt(p.end):'';
-const acts=(!lend&&isHold(p.type)?`<button class="hl" onclick="more('${p.id}')">Add more</button>`:'')+(lend?`<button class="hl" onclick="repay('${p.id}')">Repayment</button>`:'')+((E(p).length||R(p).length)?`<button onclick="hist('${p.id}')">History</button>`:'')+`<button onclick="edit('${p.id}')">Edit</button><button onclick="del('${p.id}')">Remove</button>`;
+const acts=(!lend&&isHold(p.type)?`<button class="hl" onclick="more('${p.id}')">Add more</button>`:'')+(lend?`<button class="hl" onclick="more('${p.id}')">Lend more</button><button class="hl" onclick="repay('${p.id}')">Repayment</button>`:'')+((E(p).length||R(p).length||(p.sips||[]).length)?`<button onclick="hist('${p.id}')">History</button>`:'')+`<button onclick="edit('${p.id}')">Edit</button><button onclick="del('${p.id}')">Remove</button>`;
 return`<div class="item"><div><div>${esc(p.name)}</div>${dates?`<div class="mu">${esc(dates)}</div>`:''}<div class="acts">${acts}</div></div><b style="white-space:nowrap">${inr(amt)}</b></div>`};
 const groups={};plans.forEach(p=>{const k=isLent(p)?'Lent':(p.type||'Other');(groups[k]=groups[k]||[]).push(p)});
 const closed=store.get('mt_closed',[]),mode=store.get('mt_sort','end_asc');
@@ -192,8 +193,8 @@ $('#typeWrap').style.display=lend?'none':'block';
 $('#other').style.display=t==='__o'?'block':'none';
 $('#nameL').textContent=lend?'Lent to':st?'Stock name':mf?'Fund name':'Name';
 /* dropdown of names already used for this type, with + Add new */
-const names=[...new Set(plans.filter(x=>!isLent(x)&&x.type===t).map(x=>x.name))];
-const useSel=isNew&&hold&&names.length>0,ns=$('#nsel'),cur=ns.value;
+const names=[...new Set(plans.filter(x=>lend?isLent(x):(!isLent(x)&&x.type===t)).map(x=>x.name))];
+const useSel=isNew&&(hold||lend)&&names.length>0,ns=$('#nsel'),cur=ns.value;
 ns.style.display=useSel?'block':'none';
 if(useSel){ns.innerHTML=names.map(n=>`<option>${esc(n)}</option>`).join('')+'<option value="__n">+ Add new</option>';if(cur&&[...ns.options].some(o=>o.value===cur))ns.value=cur}
 $('#name').style.display=(!useSel||ns.value==='__n')?'block':'none';
@@ -205,7 +206,7 @@ amtVis=st?(!isNew&&+p.amount>0):mf?(isNew||sip||+p.amount>0):true;
 $('#amtWrap').style.display=amtVis?'block':'none';
 $('#retWrap').style.display=lend?'none':'block';
 $('#amtL').textContent=sip?'Monthly SIP amount (₹)':lend?'Amount lent (₹)':hold&&!isNew?'Opening amount (₹)':'Amount invested (₹)';
-$('#startL').textContent=hold&&isNew?'Date':'Start date';
+$('#startL').textContent=hold&&isNew?'Date':lend&&isNew?'Date lent':'Start date';
 $('#endWrap').style.display=st?'none':'block'};
 document.querySelectorAll('#kind button').forEach(b=>b.onclick=()=>{kind=b.dataset.k;sync()});
 $('#type').onchange=sync;$('#sip').onchange=sync;$('#nsel').onchange=sync;sync();
@@ -220,14 +221,16 @@ if(!(okN&&okA&&okQ&&acct))return;
 const type=lend?'Lending':t==='__o'?($('#other').value.trim()||'Other'):t;
 if(!lend&&!allTypes().includes(type)){myTypes.push(type);store.set('mt_types',myTypes)}
 const sip=mf&&$('#sip').checked,start=$('#start').value,rate=$('#rate').value,end=st?'':$('#end').value;
-if(isNew&&hold){
+if(isNew&&(hold||lend)){
 const total=st?qty*price:amt;
 const entry={id:uid(),date:start||today(),amount:total,qty:st?qty:0,price:st?price:0,acct};
-/* same fund or stock already there: add to it instead of making a second one */
-const m=plans.find(x=>!isLent(x)&&x.type===type&&x.name.toLowerCase()===name.toLowerCase());
-if(m){const c={...m};if(sip&&!m.sip){c.sip=amt;c.start=start||m.start;c.sipAcct=acct}else c.entries=[...E(m),entry];if(g('#ret')>0)c.ret=g('#ret');if(!fundsOk(acct,m,c))return;Object.assign(m,c);done(m)}
-else{const np={id:p.id,kind,type,name,amount:0,sip:sip?amt:0,acct,sipAcct:sip?acct:'',ret:g('#ret')||'',rate,start,end,entries:sip?[]:[entry],repay:[]};if(!fundsOk(acct,null,np))return;plans.push(np);done(np)}
-return;
+/* same person, fund or stock already there: add to it instead of making a second one */
+const m=plans.find(x=>lend?(isLent(x)&&x.name.toLowerCase()===name.toLowerCase()):(!isLent(x)&&x.type===type&&x.name.toLowerCase()===name.toLowerCase()));
+if(m){const c={...m};
+if(sip){if(!m.sip){c.sip=amt;c.start=start||m.start;c.sipAcct=acct}else c.sips=[...(m.sips||[]),{id:uid(),amount:amt,start:start||today(),end:'',acct}]}
+else c.entries=[...E(m),entry];
+if(g('#ret')>0)c.ret=g('#ret');Object.assign(m,c);done(m);return}
+if(hold){const np={id:p.id,kind,type,name,amount:0,sip:sip?amt:0,acct,sipAcct:sip?acct:'',ret:g('#ret')||'',rate,start,end,entries:sip?[]:[entry],repay:[]};plans.push(np);done(np);return}
 }
 const np={...p,kind,type,name,amount:sip?0:amtVis?amt:(+p.amount||0),sip:sip?amt:0,acct,sipAcct:sip?acct:'',ret:lend?'':(g('#ret')||''),rate,start,end};
 if(!fundsOk(acct,isNew?null:p,np))return;
@@ -239,15 +242,21 @@ function del(id){const p=plans.find(x=>x.id===id);if(!p||!confirm('Remove "'+p.n
 
 /* Add another purchase or SIP instalment to an existing fund or stock */
 function more(id){
-if(needAcct())return;const p=plans.find(x=>x.id===id);if(!p)return;const st=p.type==='Stocks';
-$('#f').innerHTML=`<h2 style="margin-top:0">Add to ${esc(p.name)}</h2>`+(st?`<div class="two"><div><label for="qty">Quantity</label><input id="qty" type="number" inputmode="decimal" step="any"></div><div><label for="price">Price per share (₹)</label><input id="price" type="number" inputmode="decimal" step="any"></div></div>`:`<label for="amount">Amount (₹)</label><input id="amount" type="number" inputmode="decimal">`)+acctSel(p.acct||p.sipAcct||'')+`<label for="date">Date</label><input id="date" type="date" value="${today()}">`+btns('Add');
+if(needAcct())return;const p=plans.find(x=>x.id===id);if(!p)return;const st=p.type==='Stocks',mf=p.type==='Mutual Fund',lend=isLent(p);let sipMode=false;
+$('#f').innerHTML=`<h2 style="margin-top:0">${lend?'Lend more to':'Add to'} ${esc(p.name)}</h2>`
++(mf?`<div class="seg" id="mm" style="margin-bottom:4px"><button type="button" data-m="one" class="on">One-time</button><button type="button" data-m="sip">Monthly SIP</button></div>`:'')
++(st?`<div class="two"><div><label for="qty">Quantity</label><input id="qty" type="number" inputmode="decimal" step="any"></div><div><label for="price">Price per share (₹)</label><input id="price" type="number" inputmode="decimal" step="any"></div></div>`:`<label id="amL" for="amount">Amount (₹)</label><input id="amount" type="number" inputmode="decimal">`)
++acctSel(p.acct||p.sipAcct||'')+`<label id="dL" for="date">Date</label><input id="date" type="date" value="${today()}"><div id="endW" style="display:none"><label for="end">SIP end date (optional)</label><input id="end" type="date"></div>`+btns('Add');
+document.querySelectorAll('#mm button').forEach(b=>b.onclick=()=>{sipMode=b.dataset.m==='sip';document.querySelectorAll('#mm button').forEach(x=>x.classList.toggle('on',x===b));$('#amL').textContent=sipMode?'Monthly SIP amount (₹)':'Amount (₹)';$('#dL').textContent=sipMode?'SIP start date':'Date';$('#endW').style.display=sipMode?'block':'none'});
 $('#sv').onclick=()=>{
 const q=g('#qty'),pr=g('#price'),a=st?q*pr:g('#amount');
 const acct=$('#acct').value;mark('#acct',!!acct);
 if(!(a>0)){mark(st?'#qty':'#amount',false);if(st)mark('#price',false);return}
 if(!acct)return;
-const c={...p,entries:[...E(p),{id:uid(),date:$('#date').value||today(),amount:a,qty:st?q:0,price:st?pr:0,acct}]};
-if(!fundsOk(acct,p,c))return;p.entries=c.entries;done(p)};
+const date=$('#date').value||today();
+if(sipMode)p.sips=[...(p.sips||[]),{id:uid(),amount:a,start:date,end:$('#end').value||'',acct}];
+else p.entries=[...E(p),{id:uid(),date,amount:a,qty:st?q:0,price:st?pr:0,acct}];
+done(p)};
 $('#dlg').showModal();
 }
 
@@ -264,13 +273,15 @@ $('#dlg').showModal();
 
 /* History of purchases or repayments, with remove */
 function hist(id){
-const p=plans.find(x=>x.id===id);if(!p)return;
-const key=isLent(p)?'repay':'entries',L=isLent(p)?R(p):E(p);
-const rows=[...L].sort((a,b)=>(b.date||'').localeCompare(a.date||'')).map(x=>`<div class="item"><div><div>${inr(x.amount)}${x.qty?' · '+x.qty+' × '+inr2(x.price):''}</div><div class="mu">${fmt(x.date)}${x.acct?' · '+esc(accName(x.acct)):''}</div></div><button class="btn d" onclick="delE('${p.id}','${key}','${x.id}')">Remove</button></div>`).join('')||'<p class="mu">Nothing yet.</p>';
-$('#f').innerHTML=`<h2 style="margin-top:0">${esc(p.name)}: ${isLent(p)?'repayments':'purchases'}</h2>${p.sip?`<p class="mu">SIP of ${inr(p.sip)}/month is counted automatically (${inr(sipAmt(p))} so far).</p>`:''}<div style="margin-top:8px">${rows}</div><div class="row" style="margin-top:16px"><button type="button" class="btn g" onclick="$('#dlg').close()">Close</button></div>`;
+const p=plans.find(x=>x.id===id);if(!p)return;const lend=isLent(p);
+const L=[...E(p).map(x=>({...x,key:'entries',lab:lend?'Lent':'Bought'})),...(lend?R(p).map(x=>({...x,key:'repay',lab:'Repaid'})):[]),...(p.sips||[]).map(x=>({...x,key:'sips',lab:'SIP'}))];
+let rows=L.sort((a,b)=>(b.date||b.start||'').localeCompare(a.date||a.start||'')).map(x=>{const sp=x.key==='sips';return`<div class="item"><div><div>${x.lab} ${inr(x.amount)}${sp?'/month':''}${x.qty?' · '+x.qty+' × '+inr2(x.price):''}</div><div class="mu">${sp?fmt(x.start)+(x.end?' → '+fmt(x.end):' onwards'):fmt(x.date)}${x.acct?' · '+esc(accName(x.acct)):''}</div></div><button class="btn d" onclick="delE('${p.id}','${x.key}','${x.id}')">Remove</button></div>`}).join('');
+if(lend&&p.amount>0)rows+=`<div class="item"><div><div>Lent ${inr(p.amount)}</div><div class="mu">${p.start?fmt(p.start)+' · ':''}first amount, change it with Edit</div></div></div>`;
+if(!rows)rows='<p class="mu">Nothing yet.</p>';
+$('#f').innerHTML=`<h2 style="margin-top:0">${esc(p.name)}: history</h2>${p.sip?`<p class="mu">SIP of ${inr(p.sip)}/month is counted automatically (${inr(sipAmt(p)-sum((p.sips||[]).map(x=>({a:months(x.start,x.end&&x.end<today()?x.end:today())*x.amount})),'a'))} so far).</p>`:''}<div style="margin-top:8px">${rows}</div><div class="row" style="margin-top:16px"><button type="button" class="btn g" onclick="$('#dlg').close()">Close</button></div>`;
 $('#dlg').showModal();
 }
-function delE(pid,key,eid){const p=plans.find(x=>x.id===pid);if(!p||!confirm('Remove this entry?'))return;p[key]=(p[key]||[]).filter(x=>x.id!==eid);done(p);if(E(p).length||R(p).length)hist(pid)}
+function delE(pid,key,eid){const p=plans.find(x=>x.id===pid);if(!p||!confirm('Remove this entry?'))return;p[key]=(p[key]||[]).filter(x=>x.id!==eid);done(p);if(E(p).length||R(p).length||(p.sips||[]).length||(isLent(p)&&p.amount>0))hist(pid)}
 
 /* Overview: tap a row to see the entries behind it */
 function typeList(k){
