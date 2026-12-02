@@ -42,6 +42,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .tag{font-size:12px;border-radius:8px;padding:2px 8px;background:var(--s2);color:var(--mu);margin-right:6px}
 .bar{height:6px;border-radius:3px;background:var(--s2);margin-top:6px;overflow:hidden}
 .bar i{display:block;height:100%;background:var(--inv)}
+.upd{font-size:12px;font-style:italic;color:var(--mu);margin-top:2px}
 .acts{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
 .acts button{background:none;border:0;color:var(--mu);font-size:13px;padding:2px 10px 2px 0}
 .acts button.hl{color:var(--inv)}
@@ -108,8 +109,7 @@ function planOut(p,id){if(!p||!id)return 0;
 if(isLent(p))return(p.acct===id?(+p.amount||0):0)-R(p).filter(r=>r.acct===id).reduce((t,r)=>t+(+r.amount||0),0);
 let o=0;if(p.acct===id)o+=(+p.amount||0);if(p.sipAcct===id)o+=sipAmt(p);E(p).forEach(e=>{if(e.acct===id)o+=(+e.amount||0)});return o}
 function bal(id,ex){const a=accts.find(x=>x.id===id);if(!a)return 0;return sum(a.dep||[],'amount')-plans.reduce((t,p)=>p.id===ex?t:t+planOut(p,id),0)}
-function fundsOk(id,oldP,newP){if(bal(id)-(planOut(newP,id)-planOut(oldP,id))>=-0.001)return true;
-alert('Not enough money in '+accName(id)+'. Balance is '+inr(bal(id))+'. Add money to it in the Accounts tab first.');return false}
+function fundsOk(){return true}
 const acctSel=(sel,label)=>`<label for="acct">${label||'Account (money comes from here)'}</label><select id="acct"><option value="">Select account</option>${accts.map(a=>`<option value="${a.id}"${a.id===sel?' selected':''}>${esc(a.name)} · ${inr(bal(a.id))}</option>`).join('')}</select>`;
 function needAcct(){if(accts.length)return false;
 $('#f').innerHTML=`<h2 style="margin-top:0">Add an account first</h2><p class="mu">Every entry takes its money from an account, like your bank, post office or Angel One demat. Add one and put some money in it.</p><div class="row sp" style="margin-top:20px"><button type="button" class="btn g" onclick="$('#dlg').close()">Cancel</button><button type="button" class="btn" onclick="addAcct()">Add account</button></div>`;
@@ -134,6 +134,7 @@ let extra='';
 if(lend){const r=sum(R(p),'amount');if(r)extra=`Lent ${inr(p.amount)} · repaid ${inr(r)}${amt?'':' · settled'}`}
 else if(q)extra=`${q} shares · avg ${inr2(sum(E(p),'amount')/q)}`;
 else if(E(p).length>1)extra=E(p).length+' contributions';
+if(!lend&&+p.ret>0)extra+=(extra?' · ':'')+'Return '+inr(p.ret)+(amt>0?' (gain '+inr(p.ret-amt)+')':'');
 const acts=(!lend&&isHold(p.type)?`<button class="hl" onclick="more('${p.id}')">Add more</button>`:'')+(lend?`<button class="hl" onclick="repay('${p.id}')">Repayment</button>`:'')+((E(p).length||R(p).length)?`<button onclick="hist('${p.id}')">History</button>`:'')+`<button onclick="edit('${p.id}')">Edit</button><button onclick="del('${p.id}')">Remove</button>`;
 return`<div class="item"><div><div><span class="tag" style="${lend?'color:var(--lend)':'color:var(--inv)'}">${esc(lend?'Lent':p.type)}</span>${esc(p.name)}</div><div class="mu">${esc(sub)}${p.sip?' '+inr(p.sip)+'/month SIP':''}</div>${extra?`<div class="mu">${esc(extra)}</div>`:''}<div class="acts">${acts}</div></div><b>${inr(amt)}</b></div>`}).join('');
 return head+`<div class="card" style="padding:4px 16px">${items}</div>`;
@@ -167,7 +168,8 @@ $('#f').innerHTML=`<h2 style="margin-top:0">${isNew?'Add a plan':'Edit plan'}</h
 <div id="nameWrap"><label for="name" id="nameL">Name</label><select id="nsel"></select><input id="name" value="${esc(p.name)}" placeholder="HDFC FD, Nifty 50 fund, Ravi" style="margin-top:8px"></div>
 <div class="chk" id="sipWrap"><input type="checkbox" id="sip" ${p.sip?'checked':''}><label for="sip" style="margin:0;color:var(--tx);font-size:15px">Pay by monthly SIP (counts every month automatically)</label></div>
 <div class="two" id="qpWrap"><div><label for="qty">Quantity</label><input id="qty" type="number" inputmode="decimal" step="any"></div><div><label for="price">Price per share (₹)</label><input id="price" type="number" inputmode="decimal" step="any"></div></div>
-<div id="amtWrap"><label for="amount" id="amtL">Amount (₹)</label><input id="amount" type="number" inputmode="decimal" value="${p.sip||p.amount||''}"></div>
+<div id="retWrap"><label for="ret">Return amount (₹, optional)</label><input id="ret" type="number" inputmode="decimal" value="${p.ret||''}"></div>
+ <div id="amtWrap"><label for="amount" id="amtL">Amount (₹)</label><input id="amount" type="number" inputmode="decimal" value="${p.sip||p.amount||''}"></div>
 ${acctSel(p.acct||'')}
  <label for="rate">Interest or expected return % a year (optional)</label><input id="rate" type="number" step="0.01" value="${p.rate||''}">
 <div class="two"><div><label for="start" id="startL">Start date</label><input id="start" type="date" value="${p.start||''}"></div><div id="endWrap"><label for="end">End date</label><input id="end" type="date" value="${p.end||''}"></div></div>
@@ -194,6 +196,7 @@ const sip=mf&&$('#sip').checked;
 $('#qpWrap').style.display=st&&isNew?'grid':'none';
 amtVis=st?(!isNew&&+p.amount>0):mf?(isNew||sip||+p.amount>0):true;
 $('#amtWrap').style.display=amtVis?'block':'none';
+$('#retWrap').style.display=lend?'none':'block';
 $('#amtL').textContent=sip?'Monthly SIP amount (₹)':lend?'Amount lent (₹)':hold&&!isNew?'Opening amount (₹)':'Amount invested (₹)';
 $('#startL').textContent=hold&&isNew?'Date':'Start date';
 $('#endWrap').style.display=st?'none':'block'};
@@ -215,11 +218,11 @@ const total=st?qty*price:amt;
 const entry={id:uid(),date:start||today(),amount:total,qty:st?qty:0,price:st?price:0,acct};
 /* same fund or stock already there: add to it instead of making a second one */
 const m=plans.find(x=>!isLent(x)&&x.type===type&&x.name.toLowerCase()===name.toLowerCase());
-if(m){const c={...m};if(sip&&!m.sip){c.sip=amt;c.start=start||m.start;c.sipAcct=acct}else c.entries=[...E(m),entry];if(!fundsOk(acct,m,c))return;Object.assign(m,c);done(m)}
-else{const np={id:p.id,kind,type,name,amount:0,sip:sip?amt:0,acct,sipAcct:sip?acct:'',rate,start,end,entries:sip?[]:[entry],repay:[]};if(!fundsOk(acct,null,np))return;plans.push(np);done(np)}
+if(m){const c={...m};if(sip&&!m.sip){c.sip=amt;c.start=start||m.start;c.sipAcct=acct}else c.entries=[...E(m),entry];if(g('#ret')>0)c.ret=g('#ret');if(!fundsOk(acct,m,c))return;Object.assign(m,c);done(m)}
+else{const np={id:p.id,kind,type,name,amount:0,sip:sip?amt:0,acct,sipAcct:sip?acct:'',ret:g('#ret')||'',rate,start,end,entries:sip?[]:[entry],repay:[]};if(!fundsOk(acct,null,np))return;plans.push(np);done(np)}
 return;
 }
-const np={...p,kind,type,name,amount:sip?0:amtVis?amt:(+p.amount||0),sip:sip?amt:0,acct,sipAcct:sip?acct:'',rate,start,end};
+const np={...p,kind,type,name,amount:sip?0:amtVis?amt:(+p.amount||0),sip:sip?amt:0,acct,sipAcct:sip?acct:'',ret:lend?'':(g('#ret')||''),rate,start,end};
 if(!fundsOk(acct,isNew?null:p,np))return;
 const i=plans.findIndex(x=>x.id===p.id);i<0?plans.push(np):plans[i]=np;done(np);
 };
@@ -275,8 +278,10 @@ function acctList(){
 const head=`<div class="row sp" style="margin-bottom:14px"><h1 style="margin:0">Accounts</h1></div>`;
 if(!accts.length)return head+`<div class="card empty">No accounts yet.<br>Add your bank, post office or demat account, then put money in it.<br><button class="btn" onclick="addAcct()">Add account</button></div>`;
 const tot=accts.reduce((t,a)=>t+bal(a.id),0);
-const items=accts.map(a=>{const b=bal(a.id);return`<div class="item"><div><div>${esc(a.name)}</div><div class="acts"><button class="hl" onclick="addMoney('${a.id}')">Add money</button><button onclick="ahist('${a.id}')">History</button><button onclick="renameAcct('${a.id}')">Rename</button><button onclick="delAcct('${a.id}')">Remove</button></div></div><b${b<0?' style="color:var(--bad)"':''}>${inr(b)}</b></div>`}).join('');
-return head+`<div class="card" style="margin-bottom:14px"><div class="mu">Total in accounts</div><b style="font-size:24px">${inr(tot)}</b></div><div class="card" style="padding:4px 16px">${items}</div>`;
+const latest=a=>(a.dep||[]).reduce((m,x)=>(!m||(x.date||'')>=(m.date||''))?x:m,null);
+const all=accts.map(latest).filter(Boolean).reduce((m,x)=>(!m||(x.date||'')>m)?(x.date||''):m,'');
+const items=accts.map(a=>{const b=bal(a.id),l=latest(a);return`<div class="item"><div><div>${esc(a.name)}</div><div class="upd">${l?'Last added '+inr(l.amount)+' · '+fmt(l.date):'No money added yet'}</div><div class="acts"><button class="hl" onclick="addMoney('${a.id}')">Add money</button><button onclick="ahist('${a.id}')">History</button><button onclick="renameAcct('${a.id}')">Rename</button><button onclick="delAcct('${a.id}')">Remove</button></div></div><b${b<0?' style="color:var(--bad)"':''}>${inr(b)}</b></div>`}).join('');
+return head+`<div class="card" style="margin-bottom:14px"><div class="mu">Total in accounts</div><b style="font-size:24px">${inr(tot)}</b>${all?`<div class="upd">Last updated ${fmt(all)}</div>`:''}</div><div class="card" style="padding:4px 16px">${items}</div>`;
 }
 const doneA=(a)=>{a.u=Date.now();saveA();$('#dlg').close();render();push(a)};
 function addAcct(){
@@ -309,7 +314,7 @@ if(!confirm('Remove "'+a.name+'"?'))return;accts=accts.filter(x=>x.id!==id);save
 /* Excel */
 function exportXlsx(){
 if(!plans.length){alert('Add a plan first.');return}
-const rows=plans.map(p=>({Account:accName(p.acct||p.sipAcct),Kind:isLent(p)?'Lent':'Invested',Type:p.type,Name:p.name,'Amount now (₹)':Math.round(amountOf(p)),'Quantity':sum(E(p),'qty')||'','Repaid (₹)':isLent(p)?sum(R(p),'amount'):'','Monthly SIP (₹)':p.sip||'','Rate %':p.rate||'','Start':p.start||'','End':p.end||''}));
+const rows=plans.map(p=>({Account:accName(p.acct||p.sipAcct),Kind:isLent(p)?'Lent':'Invested',Type:p.type,Name:p.name,'Amount now (₹)':Math.round(amountOf(p)),'Quantity':sum(E(p),'qty')||'','Repaid (₹)':isLent(p)?sum(R(p),'amount'):'','Return (₹)':p.ret||'','Monthly SIP (₹)':p.sip||'','Rate %':p.rate||'','Start':p.start||'','End':p.end||''}));
 const t=totals();
 if(window.XLSX){const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),'Plans');XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(accts.map(a=>({Account:a.name,'Money added (₹)':sum(a.dep||[],'amount'),'Balance (₹)':Math.round(bal(a.id))}))),'Accounts');XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet([{Item:'Invested',Amount:Math.round(t.inv)},{Item:'Lent (outstanding)',Amount:Math.round(t.len)},{Item:'Total',Amount:Math.round(t.inv+t.len)}]),'Summary');XLSX.writeFile(wb,'money-tracker.xlsx');return}
 const h=Object.keys(rows[0]);const csv=[h,...rows.map(r=>h.map(k=>'"'+String(r[k]).replace(/"/g,'""')+'"'))].map(r=>r.join(',')).join('\n');
