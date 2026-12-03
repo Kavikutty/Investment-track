@@ -88,8 +88,8 @@ let notes=store.get('mt_notes',[]);
 const saveN=()=>store.set('mt_notes',notes);
 let tab=store.get('mt_tab','ov');if(!['ov','pl','ac','nt'].includes(tab))tab='ov';
 const BASE=['FD','PPF','Mutual Fund','Stocks'];let myTypes=store.get('mt_types',[]);const allTypes=()=>[...BASE,...myTypes.filter(t=>!BASE.includes(t))];
-const inr=n=>'₹ '+Math.round(n).toLocaleString('en-IN');
-const inr2=n=>'₹ '+(+n).toLocaleString('en-IN',{maximumFractionDigits:2});
+const inr=n=>{n=Math.round((+n||0)*100)/100;return'₹ '+n.toLocaleString('en-IN',{minimumFractionDigits:Number.isInteger(n)?0:2,maximumFractionDigits:2})};
+const inr2=inr;
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const save=()=>store.set('mt_plans',plans);
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
@@ -140,9 +140,10 @@ const head=`<div class="row sp" style="margin-bottom:14px"><h1 style="margin:0">
 if(!plans.length)return head+`<div class="card empty">No plans yet.<br>Add an FD, PPF, mutual fund, stock, or a loan you gave someone.</div>`;
 const itemHtml=p=>{
 const lend=isLent(p),amt=amountOf(p);
+const bq=E(p).filter(e=>+e.qty>0),sq=sum(bq,'qty'),avg=p.type==='Stocks'&&sq>0?'Avg price '+inr(sum(bq,'amount')/sq)+' · '+(+sq.toFixed(4))+(sq===1?' share':' shares'):'';
 const dates=p.start&&p.end?fmt(p.start)+' → '+fmt(p.end):p.start?'Started '+fmt(p.start):p.end?'Ends '+fmt(p.end):'';
 const acts=(!lend&&isHold(p.type)?`<button class="hl" onclick="more('${p.id}')">Add more</button>`:'')+(lend?`<button class="hl" onclick="more('${p.id}')">Lend more</button><button class="hl" onclick="repay('${p.id}')">Repayment</button>`:'')+((E(p).length||R(p).length||(p.sips||[]).length)?`<button onclick="hist('${p.id}')">History</button>`:'')+`<button onclick="edit('${p.id}')">Edit</button><button onclick="del('${p.id}')">Remove</button>`;
-return`<div class="item"><div><div>${esc(p.name)}</div>${dates?`<div class="mu">${esc(dates)}</div>`:''}<div class="acts">${acts}</div></div><b style="white-space:nowrap">${inr(amt)}</b></div>`};
+return`<div class="item"><div><div>${esc(p.name)}</div>${dates?`<div class="mu">${esc(dates)}</div>`:''}${avg?`<div class="mu">${esc(avg)}</div>`:''}<div class="acts">${acts}</div></div><b style="white-space:nowrap">${inr(amt)}</b></div>`};
 const groups={};plans.forEach(p=>{const k=isLent(p)?'Lent':(p.type||'Other');(groups[k]=groups[k]||[]).push(p)});
 const closed=store.get('mt_closed',[]),mode=store.get('mt_sort','end_asc');
 const folders=Object.entries(groups).map(([k,L])=>[k,L,L.reduce((t,p)=>t+amountOf(p),0)]).sort((a,b)=>b[2]-a[2]).map(([k,L,t])=>{
@@ -190,6 +191,7 @@ $('#f').innerHTML=`<h2 style="margin-top:0">${isNew?'Add a plan':'Edit plan'}</h
  <label for="rate">Interest or expected return % a year (optional)</label><input id="rate" type="number" step="0.01" value="${p.rate||''}">
 <div class="two"><div><label for="start" id="startL">Start date</label><input id="start" type="date" value="${p.start||''}"></div><div id="endWrap"><label for="end">End date</label><input id="end" type="date" value="${p.end||''}"></div></div>
 <div id="retWrap"><label for="ret">Return amount (₹, optional)</label><input id="ret" type="text" inputmode="decimal" data-money value="${fm(p.ret)}"></div>
+${!isNew&&(E(p).length||R(p).length||(p.sips||[]).length)?`<button type="button" class="btn g" style="margin-top:16px;width:100%" onclick="hist('${p.id}')">Edit ${isLent(p)?'loans and repayments':'purchases and SIPs'}</button>`:''}
 <div class="row sp" style="margin-top:20px"><button type="button" class="btn g" onclick="$('#dlg').close()">Cancel</button><button type="button" class="btn" id="saveP">Save plan</button></div>`;
 let kind=p.kind,amtVis=true;
 const typ=()=>$('#type').value;
@@ -286,11 +288,31 @@ $('#dlg').showModal();
 function hist(id){
 const p=plans.find(x=>x.id===id);if(!p)return;const lend=isLent(p);
 const L=[...E(p).map(x=>({...x,key:'entries',lab:lend?'Lent':'Bought'})),...(lend?R(p).map(x=>({...x,key:'repay',lab:'Repaid'})):[]),...(p.sips||[]).map(x=>({...x,key:'sips',lab:'SIP'}))];
-let rows=L.sort((a,b)=>(b.date||b.start||'').localeCompare(a.date||a.start||'')).map(x=>{const sp=x.key==='sips';return`<div class="item"><div><div>${x.lab} ${inr(x.amount)}${sp?'/month':''}${x.qty?' · '+x.qty+' × '+inr2(x.price):''}</div><div class="mu">${sp?fmt(x.start)+(x.end?' → '+fmt(x.end):' onwards'):fmt(x.date)}${x.acct?' · '+esc(accName(x.acct)):''}</div></div><button class="btn d" onclick="delE('${p.id}','${x.key}','${x.id}')">Remove</button></div>`}).join('');
+let rows=L.sort((a,b)=>(b.date||b.start||'').localeCompare(a.date||a.start||'')).map(x=>{const sp=x.key==='sips';return`<div class="item"><div><div>${x.lab} ${inr(x.amount)}${sp?'/month':''}${x.qty?' · '+x.qty+' × '+inr2(x.price):''}</div><div class="mu">${sp?fmt(x.start)+(x.end?' → '+fmt(x.end):' onwards'):fmt(x.date)}${x.acct?' · '+esc(accName(x.acct)):''}</div></div><div style="display:flex;gap:8px"><button class="btn g" onclick="editEntry('${p.id}','${x.key}','${x.id}')">Edit</button><button class="btn d" onclick="delE('${p.id}','${x.key}','${x.id}')">Remove</button></div></div>`}).join('');
 if(lend&&p.amount>0)rows+=`<div class="item"><div><div>Lent ${inr(p.amount)}</div><div class="mu">${p.start?fmt(p.start)+' · ':''}first amount, change it with Edit</div></div></div>`;
 if(!rows)rows='<p class="mu">Nothing yet.</p>';
 $('#f').innerHTML=`<h2 style="margin-top:0">${esc(p.name)}: history</h2>${p.sip?`<p class="mu">SIP of ${inr(p.sip)}/month is counted automatically (${inr(sipAmt(p)-sum((p.sips||[]).map(x=>({a:months(x.start,x.end&&x.end<today()?x.end:today())*x.amount})),'a'))} so far).</p>`:''}<div style="margin-top:8px">${rows}</div><div class="row" style="margin-top:16px"><button type="button" class="btn g" onclick="$('#dlg').close()">Close</button></div>`;
-$('#dlg').showModal();
+if(!$('#dlg').open)$('#dlg').showModal();
+}
+function editEntry(pid,key,id){
+const p=plans.find(x=>x.id===pid);if(!p)return;const x=(p[key]||[]).find(e=>e.id===id);if(!x)return;
+const lend=isLent(p),sp=key==='sips',st=key==='entries'&&+x.qty>0,noAcct=lend&&key==='entries';
+$('#f').innerHTML=`<h2 style="margin-top:0">Edit ${sp?'SIP':key==='repay'?'repayment':lend?'loan':'purchase'}</h2><p class="mu">${esc(p.name)}</p>`
++(st?`<div class="two"><div><label for="qty">Quantity</label><input id="qty" type="number" inputmode="decimal" step="any" value="${x.qty}"></div><div><label for="price">Price per share (₹)</label><input id="price" type="text" inputmode="decimal" data-money value="${fm(x.price)}"></div></div>`:`<label for="amount">${sp?'Monthly SIP amount (₹)':key==='repay'?'Amount received (₹)':'Amount (₹)'}</label><input id="amount" type="text" inputmode="decimal" data-money value="${fm(x.amount)}">`)
++(noAcct?'':acctSel(x.acct||''))
++`<label for="date">${sp?'SIP start date':'Date'}</label><input id="date" type="date" value="${(sp?x.start:x.date)||''}">`
++(sp?`<label for="end">SIP end date (optional)</label><input id="end" type="date" value="${x.end||''}">`:'')+btns('Save');
+$('#sv').onclick=()=>{
+const q=g('#qty'),pr=g('#price'),a=st?q*pr:g('#amount'),acct=noAcct?'':$('#acct').value;
+if(!noAcct)mark('#acct',!!acct);
+if(!(a>0)){mark(st?'#qty':'#amount',false);if(st)mark('#price',false);return}
+if(!noAcct&&!acct)return;
+if(key==='repay'&&a>amountOf(p)+(+x.amount||0)+0.001){mark('#amount',false);return}
+const date=$('#date').value||today();
+const nx=sp?{...x,amount:a,start:date,end:$('#end').value||'',acct}:{...x,amount:a,date,acct,...(st?{qty:q,price:pr}:{})};
+p[key]=p[key].map(e=>e.id===id?nx:e);
+done(p);hist(pid)};
+if(!$('#dlg').open)$('#dlg').showModal();
 }
 function delE(pid,key,eid){const p=plans.find(x=>x.id===pid);if(!p||!confirm('Remove this entry?'))return;p[key]=(p[key]||[]).filter(x=>x.id!==eid);done(p);if(E(p).length||R(p).length||(p.sips||[]).length||(isLent(p)&&p.amount>0))hist(pid)}
 
@@ -358,9 +380,9 @@ if(!confirm('Remove "'+a.name+'"?'))return;accts=accts.filter(x=>x.id!==id);save
 /* Excel */
 function exportXlsx(){
 if(!plans.length){alert('Add a plan first.');return}
-const rows=plans.map(p=>({Account:accName(p.acct||p.sipAcct),Kind:isLent(p)?'Lent':'Invested',Type:p.type,Name:p.name,'Amount now (₹)':Math.round(amountOf(p)),'Quantity':sum(E(p),'qty')||'','Repaid (₹)':isLent(p)?sum(R(p),'amount'):'','Return (₹)':p.ret||'','Monthly SIP (₹)':p.sip||'','Rate %':p.rate||'','Start':p.start||'','End':p.end||''}));
+const rows=plans.map(p=>({Account:accName(p.acct||p.sipAcct),Kind:isLent(p)?'Lent':'Invested',Type:p.type,Name:p.name,'Amount now (₹)':Math.round(amountOf(p)*100)/100,'Quantity':sum(E(p),'qty')||'','Repaid (₹)':isLent(p)?sum(R(p),'amount'):'','Return (₹)':p.ret||'','Monthly SIP (₹)':p.sip||'','Rate %':p.rate||'','Start':p.start||'','End':p.end||''}));
 const t=totals();
-if(window.XLSX){const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),'Plans');XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(accts.map(a=>({Account:a.name,'Money added (₹)':sum(a.dep||[],'amount'),'Balance (₹)':Math.round(bal(a.id))}))),'Accounts');XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet([{Item:'Invested',Amount:Math.round(t.inv)},{Item:'Lent (outstanding)',Amount:Math.round(t.len)},{Item:'Total',Amount:Math.round(t.inv+t.len)}]),'Summary');XLSX.writeFile(wb,'money-tracker.xlsx');return}
+if(window.XLSX){const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),'Plans');XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(accts.map(a=>({Account:a.name,'Money added (₹)':sum(a.dep||[],'amount'),'Balance (₹)':Math.round(bal(a.id)*100)/100}))),'Accounts');XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet([{Item:'Invested',Amount:Math.round(t.inv)},{Item:'Lent (outstanding)',Amount:Math.round(t.len)},{Item:'Total',Amount:Math.round(t.inv+t.len)}]),'Summary');XLSX.writeFile(wb,'money-tracker.xlsx');return}
 const h=Object.keys(rows[0]);const csv=[h,...rows.map(r=>h.map(k=>'"'+String(r[k]).replace(/"/g,'""')+'"'))].map(r=>r.join(',')).join('\n');
 const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='money-tracker.csv';a.click();
 }
