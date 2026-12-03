@@ -175,6 +175,9 @@ const done=p=>{p.u=Date.now();save();$('#dlg').close();render();push(p)};
 const btns=(label)=>`<div class="row sp" style="margin-top:20px"><button type="button" class="btn g" onclick="$('#dlg').close()">Cancel</button><button type="button" class="btn" id="sv">${label}</button></div>`;
 const mark=(s,ok)=>{$(s).style.borderColor=ok?'':'var(--bad)'};
 
+const TOTHTML=id=>`<div style="margin-top:12px"><span class="mu">Total amount</span> <b id="${id}">₹ 0</b></div>`;
+/* live total for quantity x price */
+function liveTotal(out){const u=()=>{const t=g('#qty')*g('#price');$(out).textContent=inr(t>0?t:0)};['#qty','#price'].forEach(q=>$(q)&&$(q).addEventListener('input',u));u()}
 /* Add / edit a plan */
 function edit(id){
 const p=plans.find(x=>x.id===id)||{id:uid(),kind:'invest',type:'FD',name:'',amount:'',rate:'',start:today(),end:'',sip:0};
@@ -186,6 +189,7 @@ $('#f').innerHTML=`<h2 style="margin-top:0">${isNew?'Add a plan':'Edit plan'}</h
 <div id="nameWrap"><label for="name" id="nameL">Name</label><select id="nsel"></select><input id="name" value="${esc(p.name)}" placeholder="HDFC FD, Nifty 50 fund, Ravi" style="margin-top:8px"></div>
 <div class="chk" id="sipWrap"><input type="checkbox" id="sip" ${p.sip?'checked':''}><label for="sip" style="margin:0;color:var(--tx);font-size:15px">Pay by monthly SIP (counts every month automatically)</label></div>
 <div class="two" id="qpWrap"><div><label for="qty">Quantity</label><input id="qty" type="number" inputmode="decimal" step="any"></div><div><label for="price">Price per share (₹)</label><input id="price" type="text" inputmode="decimal" data-money step="any"></div></div>
+<div id="totWrap" style="display:none;margin-top:12px"><span class="mu">Total amount</span> <b id="stTotal">₹ 0</b></div>
  <div id="amtWrap"><label for="amount" id="amtL">Amount (₹)</label><input id="amount" type="text" inputmode="decimal" data-money value="${fm(p.sip||p.amount)}"></div>
 <div id="acctWrap">${acctSel(p.acct||'')}</div>
  <label for="rate">Interest or expected return % a year (optional)</label><input id="rate" type="number" step="0.01" value="${p.rate||''}">
@@ -213,6 +217,7 @@ $('#name').style.marginTop=useSel?'8px':'0';
 $('#sipWrap').style.display=mf?'flex':'none';
 const sip=mf&&$('#sip').checked;
 $('#qpWrap').style.display=st&&isNew?'grid':'none';
+$('#totWrap').style.display=st&&isNew?'block':'none';
 amtVis=st?(!isNew&&+p.amount>0):mf?(isNew||sip||+p.amount>0):true;
 $('#amtWrap').style.display=amtVis?'block':'none';
 $('#retWrap').style.display=lend?'none':'block';
@@ -221,7 +226,7 @@ $('#amtL').textContent=sip?'Monthly SIP amount (₹)':lend?'Amount lent (₹)':h
 $('#startL').textContent=hold&&isNew?'Date':lend&&isNew?'Date lent':'Start date';
 $('#endWrap').style.display=st?'none':'block'};
 document.querySelectorAll('#kind button').forEach(b=>b.onclick=()=>{kind=b.dataset.k;sync()});
-$('#type').onchange=sync;$('#sip').onchange=sync;$('#nsel').onchange=sync;sync();
+$('#type').onchange=sync;$('#sip').onchange=sync;$('#nsel').onchange=sync;sync();liveTotal('#stTotal');
 $('#saveP').onclick=()=>{
 const{lend,t,hold,mf,st}=flags();
 const useSel=$('#nsel').style.display!=='none';
@@ -258,8 +263,9 @@ function more(id){
 const p=plans.find(x=>x.id===id);if(!p)return;const st=p.type==='Stocks',mf=p.type==='Mutual Fund',lend=isLent(p);if(!lend&&needAcct())return;let sipMode=false;
 $('#f').innerHTML=`<h2 style="margin-top:0">${lend?'Lend more to':'Add to'} ${esc(p.name)}</h2>`
 +(mf?`<div class="seg" id="mm" style="margin-bottom:4px"><button type="button" data-m="one" class="on">One-time</button><button type="button" data-m="sip">Monthly SIP</button></div>`:'')
-+(st?`<div class="two"><div><label for="qty">Quantity</label><input id="qty" type="number" inputmode="decimal" step="any"></div><div><label for="price">Price per share (₹)</label><input id="price" type="text" inputmode="decimal" data-money step="any"></div></div>`:`<label id="amL" for="amount">Amount (₹)</label><input id="amount" type="text" inputmode="decimal" data-money>`)
++(st?`<div class="two"><div><label for="qty">Quantity</label><input id="qty" type="number" inputmode="decimal" step="any"></div><div><label for="price">Price per share (₹)</label><input id="price" type="text" inputmode="decimal" data-money step="any"></div></div>`+TOTHTML('stTot'):`<label id="amL" for="amount">Amount (₹)</label><input id="amount" type="text" inputmode="decimal" data-money>`)
 +(lend?'':acctSel(p.acct||p.sipAcct||''))+`<label id="dL" for="date">Date</label><input id="date" type="date" value="${today()}"><div id="endW" style="display:none"><label for="end">SIP end date (optional)</label><input id="end" type="date"></div>`+btns('Add');
+if(st)liveTotal('#stTot');
 document.querySelectorAll('#mm button').forEach(b=>b.onclick=()=>{sipMode=b.dataset.m==='sip';document.querySelectorAll('#mm button').forEach(x=>x.classList.toggle('on',x===b));$('#amL').textContent=sipMode?'Monthly SIP amount (₹)':'Amount (₹)';$('#dL').textContent=sipMode?'SIP start date':'Date';$('#endW').style.display=sipMode?'block':'none'});
 $('#sv').onclick=()=>{
 const q=g('#qty'),pr=g('#price'),a=st?q*pr:g('#amount');
@@ -298,10 +304,11 @@ function editEntry(pid,key,id){
 const p=plans.find(x=>x.id===pid);if(!p)return;const x=(p[key]||[]).find(e=>e.id===id);if(!x)return;
 const lend=isLent(p),sp=key==='sips',st=key==='entries'&&+x.qty>0,noAcct=lend&&key==='entries';
 $('#f').innerHTML=`<h2 style="margin-top:0">Edit ${sp?'SIP':key==='repay'?'repayment':lend?'loan':'purchase'}</h2><p class="mu">${esc(p.name)}</p>`
-+(st?`<div class="two"><div><label for="qty">Quantity</label><input id="qty" type="number" inputmode="decimal" step="any" value="${x.qty}"></div><div><label for="price">Price per share (₹)</label><input id="price" type="text" inputmode="decimal" data-money value="${fm(x.price)}"></div></div>`:`<label for="amount">${sp?'Monthly SIP amount (₹)':key==='repay'?'Amount received (₹)':'Amount (₹)'}</label><input id="amount" type="text" inputmode="decimal" data-money value="${fm(x.amount)}">`)
++(st?`<div class="two"><div><label for="qty">Quantity</label><input id="qty" type="number" inputmode="decimal" step="any" value="${x.qty}"></div><div><label for="price">Price per share (₹)</label><input id="price" type="text" inputmode="decimal" data-money value="${fm(x.price)}"></div></div>`+TOTHTML('stTot'):`<label for="amount">${sp?'Monthly SIP amount (₹)':key==='repay'?'Amount received (₹)':'Amount (₹)'}</label><input id="amount" type="text" inputmode="decimal" data-money value="${fm(x.amount)}">`)
 +(noAcct?'':acctSel(x.acct||''))
 +`<label for="date">${sp?'SIP start date':'Date'}</label><input id="date" type="date" value="${(sp?x.start:x.date)||''}">`
 +(sp?`<label for="end">SIP end date (optional)</label><input id="end" type="date" value="${x.end||''}">`:'')+btns('Save');
+if(st)liveTotal('#stTot');
 $('#sv').onclick=()=>{
 const q=g('#qty'),pr=g('#price'),a=st?q*pr:g('#amount'),acct=noAcct?'':$('#acct').value;
 if(!noAcct)mark('#acct',!!acct);
