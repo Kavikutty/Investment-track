@@ -18,7 +18,13 @@
 *{box-sizing:border-box;margin:0}
 html,body{height:100%}
 body{background:var(--bg);color:var(--tx);font:16px/1.45 ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",sans-serif;padding-top:env(safe-area-inset-top)}
-header.top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);text-align:center;padding:14px 16px;font-size:18px;font-weight:700;letter-spacing:.2px}
+header.top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:6px 8px;font-size:18px;font-weight:700;letter-spacing:.2px}
+header.top span{flex:1;text-align:center}
+.ic{background:none;border:0;color:var(--mu);width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:12px;padding:0}
+.ic:active{background:var(--s2);color:var(--tx)}
+.auth{position:fixed;inset:0;background:var(--bg);z-index:60;display:none;align-items:center;justify-content:center;padding:24px 24px calc(24px + env(safe-area-inset-bottom));overflow:auto}
+.auth.on{display:flex}
+.authc{width:100%;max-width:360px;margin:auto}
 main{max-width:640px;margin:0 auto;padding:20px 16px calc(170px + env(safe-area-inset-bottom))}
 h1{font-size:15px;font-weight:600;color:var(--mu);margin-bottom:14px}
 h2{font-size:17px;font-weight:600;margin:24px 0 10px}
@@ -66,7 +72,7 @@ input,select,textarea{width:100%;background:var(--s2);color:var(--tx);border:1px
 </style>
 </head>
 <body>
-<header class="top">Money Manager</header>
+<header class="top"><button class="ic" type="button" aria-label="Account" onclick="accountDlg()"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg></button><span>Money Manager</span><button class="ic" type="button" aria-label="Sign out" onclick="logout()"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></button></header>
 <main id="app"></main>
 <nav role="tablist">
 <button role="tab" data-t="ov">Overview</button>
@@ -75,13 +81,16 @@ input,select,textarea{width:100%;background:var(--s2);color:var(--tx);border:1px
 <button role="tab" data-t="nt">Notes</button>
 </nav>
 <button class="fab" id="fab" aria-label="Add new entry" onclick="fabAdd()">+</button>
+<div class="auth" id="auth"></div>
 <dialog id="dlg"><form id="f" method="dialog"></form></dialog>
 <script>
 const $=s=>document.querySelector(s);
-const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
-let plans=store.get('mt_plans',[]), cfg=store.get('mt_cfg',{url:'',key:''});
+const SESS_KEY='mm_session';
+const readSess=()=>{try{return JSON.parse(localStorage.getItem(SESS_KEY))}catch(e){return null}};
+let sess=readSess();const NS=sess&&sess.uid?'u_'+sess.uid+'_':'';
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(NS+k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem(NS+k,JSON.stringify(v))}catch(e){}}};
+let plans=store.get('mt_plans',[]);
 const DEF_CFG={url:'https://gohlvemokspepfyblqis.supabase.co',key:'sb_publishable_1r9Ofr0JUFBzU67sPKVCjQ_gY_OH2Hn'};
-if(!cfg.url)cfg.url=DEF_CFG.url;if(!cfg.key)cfg.key=DEF_CFG.key;
 let accts=store.get('mt_accts',[]);
 const saveA=()=>store.set('mt_accts',accts);
 let notes=store.get('mt_notes',[]);
@@ -167,7 +176,7 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>go(b.dataset.t)
 /* swipe left/right to switch tabs */
 (()=>{const T=['ov','pl','ac','nt'];let x0=0,y0=0,t0=0,ok=false;
 const m=document.querySelector('main');
-addEventListener('touchstart',e=>{const t=e.touches[0];x0=t.clientX;y0=t.clientY;t0=Date.now();ok=e.touches.length===1&&!$('#dlg').open&&!e.target.closest('input,select,textarea')},{passive:true});
+addEventListener('touchstart',e=>{const t=e.touches[0];x0=t.clientX;y0=t.clientY;t0=Date.now();ok=e.touches.length===1&&!!sess&&!sess.must&&!$('#dlg').open&&!e.target.closest('input,select,textarea')},{passive:true});
 addEventListener('touchend',e=>{if(!ok)return;const t=e.changedTouches[0],dx=t.clientX-x0,dy=t.clientY-y0;
 if(Math.abs(dx)<50||Math.abs(dx)<Math.abs(dy)*1.5||Date.now()-t0>800)return;
 const i=T.indexOf(tab),n=dx<0?i+1:i-1;if(n>=0&&n<T.length)go(T[n])},{passive:true});
@@ -394,61 +403,89 @@ if(window.XLSX){const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,X
 const h=Object.keys(rows[0]);const csv=[h,...rows.map(r=>h.map(k=>'"'+String(r[k]).replace(/"/g,'""')+'"'))].map(r=>r.join(',')).join('\n');
 const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='money-tracker.csv';a.click();
 }
-/* Supabase sync: table "plans" with columns id text primary key, data jsonb (data holds the whole plan, incl. purchases and repayments) */
-const sbOn=()=>cfg.url&&cfg.key;
-const sb=(path,o={})=>fetch(cfg.url.replace(/\/$/,'')+'/rest/v1/'+path,{...o,headers:{apikey:cfg.key,...(cfg.key.startsWith('sb_')?{}:{Authorization:'Bearer '+cfg.key}),'Content-Type':'application/json',...(o.headers||{})}});
-async function push(p){if(!sbOn())return;try{await sb('plans?on_conflict=id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates'},body:JSON.stringify([{id:p.id,data:p}])})}catch(e){}}
-async function remove(id){if(!sbOn())return;try{await sb('plans?id=eq.'+id,{method:'DELETE'})}catch(e){}}
-async function checkSetup(){
-const m=$('#smsg');cfg={url:$('#su').value.trim(),key:$('#sk').value.trim()};store.set('mt_cfg',cfg);
-if(!sbOn()){m.textContent='Enter the project URL and anon key first.';m.className='no';return}
-m.className='mu';m.textContent='Checking...';
-const out=[];let bad=false;
-const q=async(col)=>{try{const r=await sb('plans?select='+col+'&limit=1');let j={};try{j=await r.json()}catch(e){}return{ok:r.ok,status:r.status,j}}catch(e){return{ok:false,status:0,j:{message:'Could not reach Supabase. Check the project URL and your internet.'}}}};
-const t=await q('id');
-if(!t.ok){
-bad=true;
-if(t.status===0)out.push(t.j.message);
-else if(t.status===401||t.status===403)out.push('The key was rejected or has no access. Check the anon key and the row-level security policy.');
-else if(t.j.code==='PGRST205'||t.status===404)out.push('Table "plans" was not found.');
-else if(t.j.code==='42703')out.push('Column "id" is missing in table "plans".');
-else out.push('Problem: '+(t.j.message||'status '+t.status));
-}else{
-out.push('Table "plans" found. Column "id" found.');
-const d=await q('data');
-if(d.ok)out.push('Column "data" found.');else{bad=true;out.push(d.j.code==='42703'?'Column "data" is missing.':'Problem with "data": '+(d.j.message||d.status))}
-if(!bad){
-const id='__check__'+Date.now();
-const w=await sb('plans',{method:'POST',body:JSON.stringify([{id,data:{check:true}}])}).catch(()=>null);
-if(w&&w.ok){await sb('plans?id=eq.'+id,{method:'DELETE'}).catch(()=>{});out.push('Writing and deleting works.')}
-else{bad=true;out.push('Reading works, but writing was blocked. Add an insert, update and delete policy for the table.')}
-}
-}
-m.className=bad?'no':'ok';m.innerHTML=out.map(esc).join('<br>');
-}
+/* Sign in and sync. Everything goes through server functions (see supabase-setup.sql), so each person only ever gets their own rows. */
+async function rpc(fn,args){const r=await fetch(DEF_CFG.url.replace(/\/$/,'')+'/rest/v1/rpc/'+fn,{method:'POST',headers:{apikey:DEF_CFG.key,'Content-Type':'application/json'},body:JSON.stringify(args||{})});let j=null;try{j=await r.json()}catch(e){}if(!r.ok)throw new Error((j&&j.message)||('Server said '+r.status));return j}
+const sbOn=()=>!!(sess&&sess.token);
+const rpcA=(fn,args)=>rpc(fn,{p_token:sess.token,...(args||{})});
+function sessionLost(){localStorage.removeItem(SESS_KEY);location.reload()}
+async function push(p){if(!sbOn())return;try{const r=await rpcA('mm_push',{p_rows:[{id:p.id,data:p}]});if(r&&r.error==='session')sessionLost()}catch(e){}}
+async function remove(id){if(!sbOn())return;try{const r=await rpcA('mm_delete',{p_id:id});if(r&&r.error==='session')sessionLost()}catch(e){}}
+let syncing=false;
 async function syncAll(){
-const m=$('#smsg');m.textContent='Syncing...';
+const m=$('#smsg')||{};if(syncing||!sbOn())return;syncing=true;m.textContent='Syncing...';m.className='mu';
 try{
-const r=await sb('plans?select=id,data');if(!r.ok)throw new Error('Supabase said '+r.status+'. Check the URL, key and that the plans table exists.');
-const remote=await r.json();
-/* new plans come in; for plans on both sides the most recently changed copy wins */
-remote.forEach(x=>{if(!x.data)return;if(x.data.kind==='note'){const j=notes.findIndex(a=>a.id===x.id);if(j<0)notes.push(x.data);else if((x.data.u||0)>(notes[j].u||0))notes[j]=x.data;return}if(x.data.kind==='account'){const j=accts.findIndex(a=>a.id===x.id);if(j<0)accts.push(x.data);else if((x.data.u||0)>(accts[j].u||0))accts[j]=x.data;return}const i=plans.findIndex(p=>p.id===x.id);if(i<0)plans.push(x.data);else if((x.data.u||0)>(plans[i].u||0))plans[i]=x.data});
+const r=await rpcA('mm_pull');if(r.error==='session'){sessionLost();return}
+/* new items come in; for items on both sides the most recently changed copy wins */
+(r.rows||[]).forEach(x=>{if(!x.data)return;if(x.data.kind==='note'){const j=notes.findIndex(a=>a.id===x.id);if(j<0)notes.push(x.data);else if((x.data.u||0)>(notes[j].u||0))notes[j]=x.data;return}if(x.data.kind==='account'){const j=accts.findIndex(a=>a.id===x.id);if(j<0)accts.push(x.data);else if((x.data.u||0)>(accts[j].u||0))accts[j]=x.data;return}const i=plans.findIndex(p=>p.id===x.id);if(i<0)plans.push(x.data);else if((x.data.u||0)>(plans[i].u||0))plans[i]=x.data});
 save();saveA();saveN();
-const w=await sb('plans?on_conflict=id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates'},body:JSON.stringify([...plans,...accts,...notes].map(p=>({id:p.id,data:p})))});
-if(!w.ok)throw new Error('Could not upload. Check table permissions.');
-m.textContent='Synced '+plans.length+' plans and '+accts.length+' accounts.';m.className='ok';render();
-}catch(e){m.textContent=e.message;m.className='no'}
+const w=await rpcA('mm_push',{p_rows:[...plans,...accts,...notes].map(p=>({id:p.id,data:p}))});
+if(w.error==='session'){sessionLost();return}
+m.textContent='Synced '+plans.length+' plans, '+accts.length+' accounts and '+notes.length+' notes.';m.className='ok';render();
+}catch(e){m.textContent=e instanceof TypeError?'You are offline. Your changes are saved on this phone and will sync later.':e.message;m.className='no'}
+finally{syncing=false}
 }
 function settings(){
-$('#f').innerHTML=`<h2 style="margin-top:0">Supabase sync</h2><p class="mu">Keeps your plans backed up and the same on every device. Your data still works offline without it.</p>
-<label for="su">Project URL</label><input id="su" value="${esc(cfg.url)}" placeholder="https://xxxx.supabase.co"><label for="sk">Anon public key</label><input id="sk" value="${esc(cfg.key)}">
-<p id="smsg" class="mu" style="margin-top:12px"></p>
-<div class="row sp" style="margin-top:16px"><button type="button" class="btn g" onclick="$('#dlg').close()">Close</button><button type="button" class="btn g" id="st">Test setup</button><button type="button" class="btn" id="ss">Save and sync</button></div>`;
-$('#st').onclick=checkSetup;
-$('#ss').onclick=()=>{cfg={url:$('#su').value.trim(),key:$('#sk').value.trim()};store.set('mt_cfg',cfg);if(sbOn())syncAll();else{$('#smsg').textContent='Sync turned off.'}};
+$('#f').innerHTML=`<h2 style="margin-top:0">Sync</h2><p class="mu">Backs up your data and brings in changes made on your other devices. Your data still works offline.</p><p id="smsg" class="mu" style="margin-top:12px"></p><div class="row sp" style="margin-top:16px"><button type="button" class="btn g" onclick="$('#dlg').close()">Close</button><button type="button" class="btn" id="ss">Sync now</button></div>`;
+$('#ss').onclick=syncAll;if(!$('#dlg').open)$('#dlg').showModal();syncAll();
+}
+/* Login screen */
+const authErr=e=>e==='wrong_password'?'Your current password is not right.':e==='taken'?'That ID is already taken. Try another.':e==='bad_username'?'ID must be 3 to 30 letters, numbers, dots, dashes or underscores.':e==='short_password'?'New password must be at least 8 characters.':e==='same_password'?'Choose a new password that is different from the temporary one.':'Something went wrong. Try again.';
+function adoptLegacy(uid){const pre='u_'+uid+'_';if(localStorage.getItem(pre+'mt_plans')!==null||localStorage.getItem('mt_plans')===null)return;
+['mt_plans','mt_accts','mt_notes','mt_tab','mt_types','mt_closed','mt_sort'].forEach(k=>{const v=localStorage.getItem(k);if(v!==null){localStorage.setItem(pre+k,v);localStorage.removeItem(k)}})}
+function showLogin(){
+const a=$('#auth');
+a.innerHTML=`<div class="authc"><img src="icon-192.png" alt="" width="72" height="72" style="display:block;margin:0 auto 14px;border-radius:18px"><h1 style="text-align:center;margin:0 0 4px">Money Manager</h1><p class="mu" style="text-align:center;margin:0 0 22px">Sign in to continue</p><label for="lu">ID</label><input id="lu" value="${esc(localStorage.getItem('mm_last')||'')}" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"><label for="lp">Password</label><input id="lp" type="password" autocomplete="current-password"><p id="lmsg" class="no" style="min-height:20px;margin:10px 0 0"></p><button type="button" class="btn" id="lgo" style="width:100%;margin-top:8px">Sign in</button></div>`;
+a.classList.add('on');
+$('#lgo').onclick=doLogin;[$('#lu'),$('#lp')].forEach(i=>i.addEventListener('keydown',e=>{if(e.key==='Enter')doLogin()}));
+setTimeout(()=>($('#lu').value?$('#lp'):$('#lu')).focus(),50);
+}
+async function doLogin(){
+const m=$('#lmsg'),b=$('#lgo'),u=$('#lu').value.trim(),pw=$('#lp').value;m.className='no';
+if(!u||!pw){m.textContent='Enter your ID and password.';return}
+b.disabled=true;b.textContent='Signing in...';
+try{
+const r=await rpc('mm_login',{p_username:u,p_password:pw});
+if(r.error==='locked'){m.textContent='Too many wrong tries. Please wait 15 minutes and try again.'}
+else if(r.error){m.textContent='Wrong ID or password.'}
+else{adoptLegacy(r.uid);localStorage.setItem('mm_last',r.username);localStorage.setItem(SESS_KEY,JSON.stringify({token:r.token,uid:r.uid,user:r.username,must:!!r.must_change,fresh:true}));location.reload();return}
+}catch(e){m.textContent=e instanceof TypeError?'Could not reach the server. Check your internet and try again.':e.message}
+b.disabled=false;b.textContent='Sign in';
+}
+/* Change ID and password: forced after the first sign in, and any time from the account icon */
+function changeForm(forced){
+const html=`<h2 style="margin-top:0">${forced?'Set your own ID and password':'Change ID and password'}</h2>${forced?'<p class="mu">You signed in with a temporary password. Choose your own ID and password to continue.</p>':''}<label for="cp">${forced?'Temporary password':'Current password'}</label><input id="cp" type="password" autocomplete="current-password"><label for="nu">New ID</label><input id="nu" value="${esc(sess.user)}" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"><label for="np">New password (at least 8 characters)</label><input id="np" type="password" autocomplete="new-password"><label for="np2">Confirm new password</label><input id="np2" type="password" autocomplete="new-password"><p id="cmsg" class="no" style="min-height:20px;margin:10px 0 0"></p><div class="row sp" style="margin-top:12px">${forced?`<button type="button" class="btn g" onclick="logout(true)">Sign out</button>`:`<button type="button" class="btn g" onclick="$('#dlg').close()">Cancel</button>`}<button type="button" class="btn" id="csv">Save</button></div>`;
+if(forced){const a=$('#auth');a.innerHTML='<div class="authc">'+html+'</div>';a.classList.add('on')}
+else{$('#f').innerHTML=html;if(!$('#dlg').open)$('#dlg').showModal()}
+$('#csv').onclick=async()=>{
+const m=$('#cmsg'),cur=$('#cp').value,nu=$('#nu').value.trim(),np=$('#np').value,np2=$('#np2').value;m.className='no';
+if(!cur){m.textContent='Enter your '+(forced?'temporary':'current')+' password.';return}
+if(!/^[A-Za-z0-9._-]{3,30}$/.test(nu)){m.textContent=authErr('bad_username');return}
+if(np.length<8){m.textContent=authErr('short_password');return}
+if(np!==np2){m.textContent='The two new passwords do not match.';return}
+if(forced&&np===cur){m.textContent=authErr('same_password');return}
+$('#csv').disabled=true;m.className='mu';m.textContent='Saving...';
+try{
+const r=await rpcA('mm_change_credentials',{p_current:cur,p_new_username:nu,p_new_password:np});
+if(r.error==='session'){sessionLost();return}
+if(r.error){m.className='no';m.textContent=authErr(r.error);$('#csv').disabled=false;return}
+sess.user=r.username;sess.must=false;localStorage.setItem(SESS_KEY,JSON.stringify(sess));localStorage.setItem('mm_last',r.username);
+if(forced)location.reload();else{$('#dlg').close();alert('Your ID and password were updated.')}
+}catch(e){m.className='no';m.textContent=e instanceof TypeError?'No internet. Try again when you are online.':e.message;$('#csv').disabled=false}
+};
+}
+function accountDlg(){
+if(!sess)return;
+$('#f').innerHTML=`<h2 style="margin-top:0">Account</h2><p class="mu">Signed in as <b style="color:var(--tx)">${esc(sess.user)}</b></p><div style="display:grid;gap:10px;margin-top:16px"><button type="button" class="btn g" onclick="changeForm(false)">Change ID and password</button><button type="button" class="btn g" onclick="settings()">Sync now</button><button type="button" class="btn g" onclick="logout()">Sign out</button></div><div class="row" style="margin-top:16px"><button type="button" class="btn g" onclick="$('#dlg').close()">Close</button></div>`;
 $('#dlg').showModal();
 }
-render();
+async function logout(skip){
+if(!skip&&!confirm('Sign out of Money Manager?'))return;
+try{if(sbOn())await rpcA('mm_logout')}catch(e){}
+localStorage.removeItem(SESS_KEY);location.reload();
+}
+if(!sess)showLogin();
+else if(sess.must)changeForm(true);
+else{render();if(sess.fresh){sess.fresh=false;localStorage.setItem(SESS_KEY,JSON.stringify(sess));syncAll()}}
 </script>
 </body>
 </html>
