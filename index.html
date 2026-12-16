@@ -146,7 +146,10 @@ const rows=ent.sort((a,b)=>b[1]-a[1]).map(([k,v])=>{const isA=k==='__acc';return
 return`<h1>Overview</h1><div class="card">${donut}<div class="legend"><div class="row"><span class="dot" style="background:var(--inv)"></span><div><div class="mu">Invested ${pct(t.inv)}%</div><b>${inr(t.inv)}</b></div></div><div class="row"><span class="dot" style="background:var(--lend)"></span><div><div class="mu">Still to get back ${pct(t.len)}%</div><b>${inr(t.len)}</b></div></div>${accts.length?`<div class="row"><span class="dot" style="background:var(--acc)"></span><div><div class="mu">In accounts ${pct(acc)}%</div><b>${inr(acc)}</b></div></div>`:''}</div></div><h2>Where it sits</h2><div class="card" style="padding:4px 16px">${rows}</div>`;
 }
 function planList(){
-const head=`<div class="row sp" style="margin-bottom:14px"><h1 style="margin:0">Plans</h1><div class="row" style="gap:8px"><button class="btn g" onclick="exportXlsx()">Excel</button><button class="btn g" onclick="settings()">Sync</button></div></div>`;
+const mode0=store.get('mt_sort','end_asc');
+const opts0=[['end_asc','End · soonest'],['end_desc','End · latest'],['start_desc','Start · newest'],['start_asc','Start · oldest'],['amt_desc','Amount · high'],['amt_asc','Amount · low'],['name','Name · A-Z']];
+const cs='padding:7px 10px;font-size:13px;border-radius:10px';
+const head=`<div class="row" style="gap:6px;margin-bottom:10px"><h1 style="margin:0;flex:none">Plans</h1><select aria-label="Sort by" style="flex:1;min-width:0;${cs}" onchange="setSort(this.value)">${opts0.map(o=>`<option value="${o[0]}"${o[0]===mode0?' selected':''}>${o[1]}</option>`).join('')}</select><button class="btn g" style="${cs};flex:none" onclick="exportXlsx()">Excel</button><button class="btn g" style="${cs};flex:none" onclick="settings()">Sync</button></div>`;
 if(!plans.length)return head+`<div class="card empty">No plans yet.<br>Add an FD, PPF, mutual fund, stock, or a loan you gave someone.</div>`;
 const itemHtml=p=>{
 const lend=isLent(p),amt=amountOf(p);
@@ -158,12 +161,13 @@ const groups={};plans.forEach(p=>{const k=isLent(p)?'Lent':(p.type||'Other');(gr
 const closed=store.get('mt_closed',[]),mode=store.get('mt_sort','end_asc');
 const folders=Object.entries(groups).map(([k,L])=>[k,L,L.reduce((t,p)=>t+amountOf(p),0)]).sort((a,b)=>b[2]-a[2]).map(([k,L,t])=>{
 const isOpen=!closed.includes(k),col=k==='Lent'?'var(--lend)':'var(--inv)';
-const body=isOpen?L.sort(sortFn(mode)).map(itemHtml).join(''):'';
+const body=isOpen?L.sort(k==='FD'?fdSort:sortFn(mode)).map(itemHtml).join(''):'';
 return`<div class="card" style="padding:0 16px;margin-bottom:12px"><div class="row sp" style="padding:16px 0;cursor:pointer" onclick="togGrp(decodeURIComponent('${encodeURIComponent(k).replace(/'/g,'%27')}'))"><div><span class="mu" style="display:inline-block;width:18px">${isOpen?'▾':'▸'}</span><b style="color:${col}">${esc(k)}</b><span class="mu"> · ${L.length}</span></div><b style="white-space:nowrap">${inr(t)}</b></div>${isOpen?`<div style="border-top:1px solid var(--line)">${body}</div>`:''}</div>`}).join('');
-const opts=[['end_asc','End date · soonest first'],['end_desc','End date · latest first'],['start_desc','Start date · newest first'],['start_asc','Start date · oldest first'],['amt_desc','Amount · high to low'],['amt_asc','Amount · low to high'],['name','Name · A to Z']];
-const sortBar=`<div class="row sp" style="margin-bottom:12px"><span class="mu">Sort by</span><select style="width:auto;min-width:210px" onchange="setSort(this.value)">${opts.map(o=>`<option value="${o[0]}"${o[0]===mode?' selected':''}>${o[1]}</option>`).join('')}</select></div>`;
-return head+sortBar+folders;
+return head+folders;
 }
+/* FD: upcoming maturities first (soonest on top), then already matured, then no end date */
+function fdSort(a,b){const t=today(),r=p=>!p.end?2:p.end>=t?0:1;const ra=r(a),rb=r(b);if(ra!==rb)return ra-rb;
+if(ra===0)return a.end<b.end?-1:a.end>b.end?1:0;if(ra===1)return a.end<b.end?1:a.end>b.end?-1:0;return 0}
 function sortFn(m){const by=(f,asc)=>(a,b)=>{const x=f(a),y=f(b);if(!x&&!y)return 0;if(!x)return 1;if(!y)return -1;return asc?(x>y?1:x<y?-1:0):(x<y?1:x>y?-1:0)};
 return({end_asc:by(p=>p.end,1),end_desc:by(p=>p.end,0),start_desc:by(p=>p.start,0),start_asc:by(p=>p.start,1),amt_desc:by(p=>amountOf(p),0),amt_asc:by(p=>amountOf(p),1),name:(a,b)=>(a.name||'').localeCompare(b.name||'')})[m]||by(p=>p.end,1)}
 function setSort(v){store.set('mt_sort',v);render()}
@@ -183,7 +187,7 @@ const i=T.indexOf(tab),n=dx<0?i+1:i-1;if(n>=0&&n<T.length)go(T[n])},{passive:tru
 })();
 const done=p=>{p.u=Date.now();save();$('#dlg').close();render();push(p)};
 const btns=(label)=>`<div class="row sp" style="margin-top:20px"><button type="button" class="btn g" onclick="$('#dlg').close()">Cancel</button><button type="button" class="btn" id="sv">${label}</button></div>`;
-const mark=(s,ok)=>{$(s).style.borderColor=ok?'':'var(--bad)'};
+const mark=(s,ok)=>{const el=$(s);if(el)el.style.borderColor=ok?'':'var(--bad)'};
 
 const TOTHTML=id=>`<div style="margin-top:12px"><span class="mu">Total amount</span> <b id="${id}">₹ 0</b></div>`;
 /* live total for quantity x price */
@@ -403,8 +407,18 @@ if(window.XLSX){const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,X
 const h=Object.keys(rows[0]);const csv=[h,...rows.map(r=>h.map(k=>'"'+String(r[k]).replace(/"/g,'""')+'"'))].map(r=>r.join(',')).join('\n');
 const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='money-tracker.csv';a.click();
 }
+/* App opens: every time the app is opened a timestamp is logged, kept on the phone and synced to the db */
+const DB_TABLE='';/* put your Supabase table name here, e.g. 'mm_rows' */
+let dbStats=store.get('mt_dbstats',null);
+function countRows(rows){const c={plans:0,accts:0,notes:0,opens:0};(rows||[]).forEach(x=>{const k=x.data&&x.data.kind;if(k==='note')c.notes++;else if(k==='account')c.accts++;else if(k==='opens')c.opens++;else c.plans++});
+dbStats={n:(rows||[]).length,...c,at:new Date().toISOString()};store.set('mt_dbstats',dbStats)}
+let opens=store.get('mt_opens',[]);
+const opensRow=()=>({id:'opens',kind:'opens',list:opens,u:Date.now()});
+function mergeOpens(l){const set=new Set([...opens,...(Array.isArray(l)?l:[])]);opens=[...set].sort().slice(-1000);store.set('mt_opens',opens)}
+function logOpen(){opens=[...opens,new Date().toISOString()].slice(-1000);store.set('mt_opens',opens);if(sbOn())rpcA('mm_push',{p_rows:[{id:'opens',data:opensRow()}]}).then(r=>{if(r&&r.error==='session')sessionLost()}).catch(()=>{})}
+const fdt=iso=>{const d=new Date(iso);return d.toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})+', '+d.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit',hour12:true})};
 /* Sign in and sync. Everything goes through server functions (see supabase-setup.sql), so each person only ever gets their own rows. */
-async function rpc(fn,args){const r=await fetch(DEF_CFG.url.replace(/\/$/,'')+'/rest/v1/rpc/'+fn,{method:'POST',headers:{apikey:DEF_CFG.key,'Content-Type':'application/json'},body:JSON.stringify(args||{})});let j=null;try{j=await r.json()}catch(e){}if(!r.ok)throw new Error((j&&j.message)||('Server said '+r.status));return j}
+async function rpc(fn,args){const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),20000);let r;try{r=await fetch(DEF_CFG.url.replace(/\/$/,'')+'/rest/v1/rpc/'+fn,{signal:ac.signal,method:'POST',headers:{apikey:DEF_CFG.key,'Content-Type':'application/json'},body:JSON.stringify(args||{})})}catch(e){throw new Error(navigator.onLine===false?'You are offline. Your changes are saved on this phone and will sync later.':e.name==='AbortError'?'The server took too long to answer. Try again.':'Cannot reach the server ('+DEF_CFG.url.replace('https://','')+'). Your changes are saved on this phone. Details: '+(e.message||e))}finally{clearTimeout(tm)}let j=null;try{j=await r.json()}catch(e){}if(!r.ok)throw new Error((j&&j.message)||('Server said '+r.status));return j}
 const sbOn=()=>!!(sess&&sess.token);
 const rpcA=(fn,args)=>rpc(fn,{p_token:sess.token,...(args||{})});
 function sessionLost(){localStorage.removeItem(SESS_KEY);location.reload()}
@@ -414,14 +428,14 @@ let syncing=false;
 async function syncAll(){
 const m=$('#smsg')||{};if(syncing||!sbOn())return;syncing=true;m.textContent='Syncing...';m.className='mu';
 try{
-const r=await rpcA('mm_pull');if(r.error==='session'){sessionLost();return}
+const r=await rpcA('mm_pull');if(r.error==='session'){sessionLost();return}countRows(r.rows);
 /* new items come in; for items on both sides the most recently changed copy wins */
-(r.rows||[]).forEach(x=>{if(!x.data)return;if(x.data.kind==='note'){const j=notes.findIndex(a=>a.id===x.id);if(j<0)notes.push(x.data);else if((x.data.u||0)>(notes[j].u||0))notes[j]=x.data;return}if(x.data.kind==='account'){const j=accts.findIndex(a=>a.id===x.id);if(j<0)accts.push(x.data);else if((x.data.u||0)>(accts[j].u||0))accts[j]=x.data;return}const i=plans.findIndex(p=>p.id===x.id);if(i<0)plans.push(x.data);else if((x.data.u||0)>(plans[i].u||0))plans[i]=x.data});
+(r.rows||[]).forEach(x=>{if(!x.data)return;if(x.data.kind==='note'){const j=notes.findIndex(a=>a.id===x.id);if(j<0)notes.push(x.data);else if((x.data.u||0)>(notes[j].u||0))notes[j]=x.data;return}if(x.data.kind==='opens'){mergeOpens(x.data.list);return}if(x.data.kind==='account'){const j=accts.findIndex(a=>a.id===x.id);if(j<0)accts.push(x.data);else if((x.data.u||0)>(accts[j].u||0))accts[j]=x.data;return}const i=plans.findIndex(p=>p.id===x.id);if(i<0)plans.push(x.data);else if((x.data.u||0)>(plans[i].u||0))plans[i]=x.data});
 save();saveA();saveN();
-const w=await rpcA('mm_push',{p_rows:[...plans,...accts,...notes].map(p=>({id:p.id,data:p}))});
+const w=await rpcA('mm_push',{p_rows:[...plans,...accts,...notes,opensRow()].map(p=>({id:p.id,data:p}))});
 if(w.error==='session'){sessionLost();return}
 m.textContent='Synced '+plans.length+' plans, '+accts.length+' accounts and '+notes.length+' notes.';m.className='ok';render();
-}catch(e){m.textContent=e instanceof TypeError?'You are offline. Your changes are saved on this phone and will sync later.':e.message;m.className='no'}
+}catch(e){m.textContent=e.message;m.className='no'}
 finally{syncing=false}
 }
 function settings(){
@@ -475,7 +489,7 @@ if(forced)location.reload();else{$('#dlg').close();alert('Your ID and password w
 }
 function accountDlg(){
 if(!sess)return;
-$('#f').innerHTML=`<h2 style="margin-top:0">Account</h2><p class="mu">Signed in as <b style="color:var(--tx)">${esc(sess.user)}</b></p><div style="display:grid;gap:10px;margin-top:16px"><button type="button" class="btn g" onclick="changeForm(false)">Change ID and password</button><button type="button" class="btn g" onclick="settings()">Sync now</button><button type="button" class="btn g" onclick="logout()">Sign out</button></div><div class="row" style="margin-top:16px"><button type="button" class="btn g" onclick="$('#dlg').close()">Close</button></div>`;
+$('#f').innerHTML=`<h2 style="margin-top:0">Account</h2><p class="mu">Signed in as <b style="color:var(--tx)">${esc(sess.user)}</b></p><div class="card" style="padding:12px 14px;margin-top:12px"><div class="row sp"><span class="mu">App opened</span><b>${opens.length} ${opens.length===1?'time':'times'}</b></div><div style="max-height:180px;overflow-y:auto;margin-top:8px;border-top:1px solid var(--line)">${opens.length?[...opens].reverse().map((t,i)=>`<div class="row sp" style="padding:7px 0;font-size:13px"><span class="mu">${opens.length-i}</span><span>${esc(fdt(t))}</span></div>`).join(''):'<p class="mu">No opens recorded yet.</p>'}</div></div><div class="card" style="padding:12px 14px;margin-top:10px"><div class="row sp"><span class="mu">${DB_TABLE?'Table: <b style="color:var(--tx)">'+esc(DB_TABLE)+'</b>':'Database rows'}</span><b>${dbStats?dbStats.n:'-'}</b></div>${dbStats?`<div class="mu" style="font-size:13px;margin-top:6px">${dbStats.plans} plans · ${dbStats.accts} accounts · ${dbStats.notes} notes · ${dbStats.opens} opens log</div><div class="mu" style="font-size:12px;margin-top:4px">As of ${esc(fdt(dbStats.at))}</div>`:'<div class="mu" style="font-size:13px;margin-top:6px">Tap Sync now to load the count.</div>'}</div><div style="display:grid;gap:10px;margin-top:16px"><button type="button" class="btn g" onclick="changeForm(false)">Change ID and password</button><button type="button" class="btn g" onclick="settings()">Sync now</button><button type="button" class="btn g" onclick="logout()">Sign out</button></div><div class="row" style="margin-top:16px"><button type="button" class="btn g" onclick="$('#dlg').close()">Close</button></div>`;
 $('#dlg').showModal();
 }
 async function logout(skip){
@@ -485,7 +499,7 @@ localStorage.removeItem(SESS_KEY);location.reload();
 }
 if(!sess)showLogin();
 else if(sess.must)changeForm(true);
-else{render();if(sess.fresh){sess.fresh=false;localStorage.setItem(SESS_KEY,JSON.stringify(sess));syncAll()}}
+else{logOpen();render();if(sess.fresh){sess.fresh=false;localStorage.setItem(SESS_KEY,JSON.stringify(sess));syncAll()}}
 </script>
 </body>
 </html>
