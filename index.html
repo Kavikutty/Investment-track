@@ -368,7 +368,7 @@ if(!accts.length)return head+`<div class="card empty">No accounts yet.<br>Add yo
 const tot=accts.reduce((t,a)=>t+bal(a.id),0);
 const latest=latestDep;
 const all=accts.map(latest).filter(Boolean).reduce((m,x)=>(!m||(x.date||'')>m)?(x.date||''):m,'');
-const items=accts.map(a=>{const b=bal(a.id),l=latest(a);return`<div class="item"><div><div>${esc(a.name)}</div><div class="upd">${l?'Updated '+fmt(l.date):'No balance added yet'}</div><div class="acts"><button class="hl" onclick="addMoney('${a.id}')">Update balance</button><button onclick="ahist('${a.id}')">History</button><button onclick="renameAcct('${a.id}')">Rename</button><button onclick="delAcct('${a.id}')">Remove</button></div></div><b${b<0?' style="color:var(--bad)"':''}>${inr(b)}</b></div>`}).join('');
+const items=accts.map(a=>{const b=bal(a.id),l=latest(a);return`<div class="item"><div><div>${esc(a.name)}</div><div class="upd">${l?'Updated '+fmt(l.date):'No balance added yet'}</div><div class="acts"><button class="hl" onclick="addMoney('${a.id}')">Update</button><button onclick="ahist('${a.id}')">History</button><button onclick="renameAcct('${a.id}')">Rename</button><button onclick="delAcct('${a.id}')">Remove</button></div></div><b style="white-space:nowrap;flex:none${b<0?';color:var(--bad)':''}">${inr(b)}</b></div>`}).join('');
 return head+`<div class="card" style="margin-bottom:14px"><div class="mu">Total amount</div><b style="font-size:24px">${inr(tot)}</b>${all?`<div class="upd">Last updated ${fmt(all)}</div>`:''}</div><div class="card" style="padding:4px 16px">${items}</div>`;
 }
 const doneA=(a)=>{a.u=Date.now();saveA();$('#dlg').close();render();push(a)};
